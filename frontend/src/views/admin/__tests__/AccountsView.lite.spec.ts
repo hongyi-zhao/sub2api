@@ -191,6 +191,34 @@ describe('admin AccountsView lite account list', () => {
     vi.restoreAllMocks()
   })
 
+  it('polls visible Codex rows through the batch route without the five-minute cache', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    vi.spyOn(window, 'matchMedia').mockImplementation(() => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    }) as unknown as MediaQueryList)
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getBatchUsage).toHaveBeenCalledTimes(1)
+    expect(getBatchUsage).toHaveBeenCalledWith([42], false)
+    getBatchUsage.mockResolvedValueOnce({ usage: { '42': {
+      five_hour: null, seven_day: { utilization: 17.5 }, source: 'active',
+      updated_at: '2026-01-01T10:00:00Z', codex_credits: { has_credits: true, unlimited: false, balance: '7.75' },
+      codex_reset_count: 0
+    } }, errors: {} })
+    await vi.advanceTimersByTimeAsync(15_000)
+    await flushPromises()
+    expect(getBatchUsage).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('82.5%')
+    expect(wrapper.text()).toContain('7.75')
+    expect(wrapper.get('[data-testid="codex-credits"]').element.tagName).toBe('SPAN')
+    expect(wrapper.get('[data-testid="codex-reset-count"]').element.tagName).toBe('SPAN')
+    expect(wrapper.text()).not.toContain('admin.accounts.openaiQuotaReset.details')
+    expect(listWithEtag).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it.each([
     {},
     { rate_limit_reset_at: '2099-01-01T00:00:00Z' },
@@ -208,7 +236,7 @@ describe('admin AccountsView lite account list', () => {
     await vi.advanceTimersByTimeAsync(1)
     await flushPromises()
     expect(wrapper.find('button[title="admin.accounts.schedulableEnabled"]').exists()).toBe(true)
-    await wrapper.get('button[title="admin.accounts.openaiQuotaReset.countTooltipLoad"]').trigger('click')
+    await wrapper.get('button[title="admin.accounts.openaiQuotaReset.details"]').trigger('click')
     await flushPromises()
 
     expect(refresh).toHaveBeenCalledTimes(1)

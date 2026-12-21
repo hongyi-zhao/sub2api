@@ -911,7 +911,9 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
   const cacheKey = account.id
   const key = String(cacheKey)
 
-  if (force) {
+  const liveCodex = account.platform === 'openai' && account.type === 'oauth'
+  if (liveCodex && usageBatchLoadingByAccountId.value[key]) return
+  if (force || liveCodex) {
     usageBatchCache.delete(cacheKey)
   } else {
     const cached = usageBatchCache.get(cacheKey)

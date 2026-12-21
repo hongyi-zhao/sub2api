@@ -49,12 +49,14 @@
       </div>
 
       <!-- Percentage -->
-      <span :class="['w-[32px] shrink-0 text-right text-[10px] font-medium', textClass]">
+      <span :class="[showRemaining ? 'tabular-nums' : 'w-[32px]', 'shrink-0 text-right text-[10px] font-medium', textClass]">
+        <template v-if="showRemaining">{{ t('admin.accounts.usageWindow.quotaRemaining') }} </template>
         {{ displayPercent }}
       </span>
 
       <!-- Reset time -->
-      <span v-if="shouldShowResetTime" class="shrink-0 text-[10px] text-gray-400">
+      <span v-if="shouldShowResetTime" class="shrink-0 text-[10px] text-gray-400"
+        :title="showRemaining && resetsAt ? new Date(resetsAt).toLocaleString() : undefined">
         {{ formatResetTime }}
       </span>
     </div>
@@ -79,6 +81,7 @@ const props = withDefaults(
     estimatedTotalCost?: number | null
     showNowWhenIdle?: boolean
     remainingCapacity?: boolean
+    showRemaining?: boolean
     /** fixed: 最小宽度居中徽章；auto: 限宽截断左对齐（监控页组合标签） */
     labelWidth?: 'fixed' | 'auto'
     precisePercent?: boolean
@@ -175,12 +178,17 @@ const textClass = computed(() => {
 // Bar width (capped at 100%)
 const barWidth = computed(() => {
   if (props.utilizationUnknown) return '0%'
-  return `${Math.min(Math.max(props.utilization, 0), 100)}%`
+  const value = props.showRemaining ? 100 - props.utilization : props.utilization
+  return `${Math.min(Math.max(value, 0), 100)}%`
 })
 
 // Display percentage (cap at 999% for readability)
 const displayPercent = computed(() => {
   if (props.utilizationUnknown) return '—'
+  if (props.showRemaining) {
+    const remaining = Math.min(100, Math.max(0, 100 - props.utilization))
+    return `${Number(remaining.toFixed(6))}%`
+  }
   if (props.precisePercent && props.utilization > 0 && props.utilization < 100) {
     return props.utilization < 0.01 ? '<0.01%' : `${props.utilization.toFixed(2)}%`
   }
@@ -207,6 +215,13 @@ const formatResetTime = computed(() => {
 
   const date = new Date(props.resetsAt)
   const diffMs = date.getTime() - now.value.getTime()
+  if (props.showRemaining) {
+    if (diffMs <= 0) return t('usage.resetPending')
+    const time = date.toLocaleString([], {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+    })
+    return t('admin.accounts.usageWindow.quotaReset', { time })
+  }
 
   // resetsAt 已过期：utilization>0 说明后端窗口数据还没刷新（active poll 没回写），
   // 显示「待刷新」以区别于真正可用的「现在」。

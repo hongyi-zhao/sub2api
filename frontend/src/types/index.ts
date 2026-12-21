@@ -1452,6 +1452,7 @@ export interface WindowStats {
 }
 
 export interface UsageProgress {
+  window_seconds?: number
   utilization: number // Percentage (0-100+, 100 = 100%)
   utilization_unknown?: boolean
   resets_at: string | null
@@ -1524,6 +1525,9 @@ export interface GrokBillingSummary {
 }
 
 export interface AccountUsageInfo {
+  codex_retry_after_seconds?: number
+  codex_credits?: { has_credits: boolean; unlimited: boolean; balance: string | null }
+  codex_reset_count?: number
   source?: 'passive' | 'active'
   updated_at: string | null
   five_hour: UsageProgress | null

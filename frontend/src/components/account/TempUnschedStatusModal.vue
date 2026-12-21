@@ -98,7 +98,8 @@
             {{ t('admin.accounts.tempUnschedulable.errorMessage') }}
           </p>
           <div class="mt-2 rounded bg-gray-50 p-2 text-xs text-gray-700 dark:bg-dark-700 dark:text-gray-300">
-            {{ state?.error_message || '-' }}
+            {{ account?.platform === 'openai' && state?.error_message
+              ? codexQuotaMessage(state.error_message, t) : state?.error_message || '-' }}
           </div>
         </div>
 
@@ -158,6 +159,8 @@ import { adminAPI } from '@/api/admin'
 import type { Account, TempUnschedulableStatus } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { formatDateTime } from '@/utils/format'
+import { codexQuotaMessage } from '@/utils/codexQuota'
+import { useStatusClock } from '@/composables/useStatusClock'
 
 const props = defineProps<{
   show: boolean
@@ -178,10 +181,11 @@ const status = ref<TempUnschedulableStatus | null>(null)
 let requestVersion = 0
 
 const state = computed(() => status.value?.state || null)
+const clock = useStatusClock()
 
 const isActive = computed(() => {
   if (!status.value?.active || !state.value) return false
-  return state.value.until_unix * 1000 > Date.now()
+  return state.value.until_unix * 1000 > clock.value.getTime()
 })
 
 const ruleIndexDisplay = computed(() => {

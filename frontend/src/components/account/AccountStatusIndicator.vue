@@ -52,7 +52,7 @@
         class="invisible absolute left-0 top-full z-[100] mt-1.5 min-w-[200px] max-w-[300px] rounded-lg bg-gray-800 px-3 py-2 text-xs text-white opacity-0 shadow-xl transition-all duration-200 group-hover/error:visible group-hover/error:opacity-100 dark:bg-gray-900"
       >
         <div class="whitespace-pre-wrap break-words leading-relaxed text-gray-300">
-          {{ account.error_message }}
+          {{ account.platform === 'openai' ? codexQuotaMessage(account.error_message, t) : account.error_message }}
         </div>
         <!-- 上方小三角 -->
         <div
@@ -160,12 +160,15 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useStatusClock } from '@/composables/useStatusClock'
+import { codexQuotaMessage } from '@/utils/codexQuota'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import type { Account } from '@/types'
 import { formatCountdown, formatDateTime, formatDateTimeToMinute, formatCountdownWithSuffix, formatTime } from '@/utils/format'
 
 const { t } = useI18n()
+const clock = useStatusClock()
 
 const props = defineProps<{
   account: Account
@@ -178,7 +181,7 @@ const emit = defineEmits<{
 // Computed: is rate limited (429)
 const isRateLimited = computed(() => {
   if (!props.account.rate_limit_reset_at) return false
-  return new Date(props.account.rate_limit_reset_at) > new Date()
+  return new Date(props.account.rate_limit_reset_at) > clock.value
 })
 
 type AccountModelStatusItem = {
@@ -193,7 +196,7 @@ const activeModelStatuses = computed<AccountModelStatusItem[]>(() => {
   const modelLimits = extra?.model_rate_limits as
     | Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
     | undefined
-  const now = new Date()
+  const now = clock.value
   const items: AccountModelStatusItem[] = []
 
   if (!modelLimits) return items
@@ -272,13 +275,13 @@ const formatScopeName = (scope: string): string => {
 // Computed: is overloaded (529)
 const isOverloaded = computed(() => {
   if (!props.account.overload_until) return false
-  return new Date(props.account.overload_until) > new Date()
+  return new Date(props.account.overload_until) > clock.value
 })
 
 // Computed: is temp unschedulable
 const isTempUnschedulable = computed(() => {
   if (!props.account.temp_unschedulable_until) return false
-  return new Date(props.account.temp_unschedulable_until) > new Date()
+  return new Date(props.account.temp_unschedulable_until) > clock.value
 })
 
 // Computed: has error status
@@ -298,6 +301,7 @@ const isQuotaExceeded = computed(() => {
 
 // Computed: countdown text for rate limit (429)
 const rateLimitCountdown = computed(() => {
+  if (!props.account.rate_limit_reset_at || clock.value >= new Date(props.account.rate_limit_reset_at)) return null
   return formatCountdown(props.account.rate_limit_reset_at)
 })
 
@@ -308,6 +312,7 @@ const rateLimitResumeText = computed(() => {
 
 // Computed: countdown text for overload (529)
 const overloadCountdown = computed(() => {
+  if (!props.account.overload_until || clock.value >= new Date(props.account.overload_until)) return null
   return formatCountdownWithSuffix(props.account.overload_until)
 })
 

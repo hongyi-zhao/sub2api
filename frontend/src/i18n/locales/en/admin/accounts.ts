@@ -1824,7 +1824,17 @@ export default {
         activeQuery: 'Query',
         quotaRefreshFailedCached: 'Refresh failed. Showing a previous observation; remaining quota is unconfirmed.',
         quotaRefreshFailedUnknown: 'Refresh failed. Current quota is unknown.',
-        quotaObservedAt: 'Quota observed: ',
+        quotaObservedAt: 'Last success',
+        quotaRemaining: 'Left',
+        quotaReset: 'Resets {time}',
+        quotaNext: 'Next check in {seconds}s',
+        quotaCadence: 'Reads quota every 15 seconds in the foreground. Pauses offline and in hidden tabs. Rate limits and authorization errors delay retries.',
+        quotaChecking: 'Checking…',
+        quotaUnauthorized: 'Upstream authentication failed (401).',
+        quotaForbidden: 'Upstream access denied (403). Check the account permissions.',
+        quotaRateLimited: 'Upstream rate limit (429).',
+        quotaBusy: 'Upstream temporarily busy. Try again later.',
+        quotaReadFailed: 'Upstream request failed. Check the server logs.',
         quotaObservationUnknown: 'Unknown (cached)',
         estimatedTotalCost: 'Est. total ${cost}',
         estimatedTotalCostTooltip: 'Estimated total cost at 100% utilization, based on current window cost and utilization'
@@ -1855,6 +1865,7 @@ export default {
         refreshFailed: 'The invitation was sent, but remaining capacity could not be refreshed. Query again.'
       },
       openaiQuotaReset: {
+        details: 'Reset details',
         count: 'Resets',
         points: 'Points',
         pointsUnlimited: 'Unlimited',

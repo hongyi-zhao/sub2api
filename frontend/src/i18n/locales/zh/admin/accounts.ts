@@ -578,7 +578,17 @@ export default {
         activeQuery: '查询',
         quotaRefreshFailedCached: '刷新失败，当前显示历史额度，不能确认剩余额度。',
         quotaRefreshFailedUnknown: '刷新失败，当前额度未知。',
-        quotaObservedAt: '额度采样时间：',
+        quotaObservedAt: '上次成功',
+        quotaRemaining: '余',
+        quotaReset: '{time} 重置',
+        quotaNext: '{seconds} 秒后查询',
+        quotaCadence: '前台每 15 秒读取一次上游额度。隐藏、离线时暂停，遇到限流或授权失败会延后重试。',
+        quotaChecking: '查询中…',
+        quotaUnauthorized: '上游暂未接受此次认证（401）。',
+        quotaForbidden: '上游拒绝访问额度（403），请检查账号权限。',
+        quotaRateLimited: '上游限制查询频率（429）。',
+        quotaBusy: '上游暂时繁忙，请稍后重试。',
+        quotaReadFailed: '上游请求失败，请检查服务端日志。',
         quotaObservationUnknown: '未知（历史缓存）',
         estimatedTotalCost: '预计总费用 ${cost}',
         estimatedTotalCostTooltip: '根据当前窗口费用和使用率估算达到 100% 使用率时的总费用'
@@ -609,6 +619,7 @@ export default {
         refreshFailed: '邀请已发送，但剩余次数刷新失败，请重新查询。'
       },
       openaiQuotaReset: {
+        details: '重置明细',
         count: '次数',
         points: '点数',
         pointsUnlimited: '无限',

@@ -1,41 +1,21 @@
 <template>
   <div v-if="visible" class="space-y-1">
-    <!--
-      Unified action row. Parents that already render their own "local query"
-      affordance (e.g. AccountUsageCell's active-sampling refresh) pass it in
-      via the #pre-actions slot so the user sees a single row of related
-      buttons rather than two near-duplicate "查询" rows.
-
-      The 5h / 7d window bars are deliberately NOT rendered here — the local
-      active-sampling display (UsageProgressBar in AccountUsageCell) already
-      owns that real estate. This cell queries Codex points and reset credits,
-      and lets the operator consume a reset credit if needed.
-    -->
+    <!-- Polls only read /wham/usage. Fetch missing expiration details separately,
+         and always require a second, confirmed action to consume a credit. -->
     <div class="flex flex-wrap items-center gap-1.5">
-      <slot name="pre-actions" />
-
+      <span data-testid="codex-reset-count"
+        class="text-[10px] font-medium tabular-nums text-blue-600 dark:text-blue-400">
+        {{ t('admin.accounts.openaiQuotaReset.count') }}<span class="ml-1">{{ hasCount ? availableResetCount : '—' }}</span>
+      </span>
       <button
+        v-if="needsDetails"
         type="button"
-        class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 transition-colors hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
-        :disabled="loading || resetting"
+        class="rounded px-1.5 py-0.5 text-[10px] text-blue-600 hover:bg-blue-50 disabled:opacity-50 dark:text-blue-400"
+        :disabled="loading || resetting || !!observation?.codex_retry_after_seconds"
         :title="countButtonTitle"
         @click="handleQuery()"
       >
-        <svg
-          class="h-2.5 w-2.5"
-          :class="{ 'animate-spin': loading }"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-          />
-        </svg>
-        {{ t('admin.accounts.openaiQuotaReset.count') }}<span v-if="data"> {{ availableResetCount }}</span>
+        {{ t('admin.accounts.openaiQuotaReset.details') }}
       </button>
 
       <button
@@ -62,7 +42,15 @@
         {{ t('admin.accounts.openaiQuotaReset.reset') }}
       </button>
 
+      <span v-if="observation"
+        data-testid="codex-credits"
+        class="text-[10px] font-medium tabular-nums text-emerald-700 dark:text-emerald-400"
+        :title="creditsButtonTitle"
+      >
+        {{ t('admin.accounts.openaiQuotaReset.points') }} {{ creditsDisplay }}
+      </span>
       <button
+        v-else
         type="button"
         data-testid="codex-credits"
         class="inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-400 dark:hover:bg-emerald-900/30"
@@ -183,7 +171,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { Account } from '@/types'
+import type { Account, AccountUsageInfo } from '@/types'
+import { codexQuotaMessage } from '@/utils/codexQuota'
 import { extractApiErrorCode, extractApiErrorMetadata } from '@/utils/apiError'
 import {
   refreshOpenAIQuota,
@@ -196,6 +185,7 @@ import OpenAIReferralCell from '@/components/account/OpenAIReferralCell.vue'
 
 const props = defineProps<{
   account: Account
+  observation?: AccountUsageInfo | null
 }>()
 
 const emit = defineEmits<{
@@ -239,7 +229,7 @@ const creditsDisplay = computed(() => {
 })
 const creditsButtonTitle = computed(() => {
   const fetchedAt = creditsData.value?.fetched_at
-  const refresh = t('admin.accounts.openaiQuotaReset.pointsTooltip')
+  const refresh = t(props.observation ? 'admin.accounts.openaiQuotaReset.points' : 'admin.accounts.openaiQuotaReset.pointsTooltip')
   if (!fetchedAt || !Number.isFinite(fetchedAt)) return refresh
   return `${refresh}\n${t('admin.accounts.openaiQuotaReset.pointsUpdatedAt', {
     time: new Date(fetchedAt * 1000).toLocaleString()
@@ -336,6 +326,7 @@ data.value = cachedData.value
 const isShadow = computed(() => props.account.parent_account_id != null)
 
 const availableResetCount = computed(() => data.value?.rate_limit_reset_credits?.available_count ?? 0)
+const hasCount = computed(() => typeof data.value?.rate_limit_reset_credits?.available_count === 'number')
 // Prefer the live payload and fall back to the persisted snapshot only when the
 // live state is unknown, so the count and the expirations never come from two
 // different generations of the same data.
@@ -348,6 +339,8 @@ const resetCreditExpirations = computed(() =>
 const primaryResetCreditExpiry = computed(() => resetCreditExpirations.value[0] ?? '')
 const hiddenResetCreditCount = computed(() => Math.max(resetCreditExpirations.value.length - 1, 0))
 const canReset = computed(() => availableResetCount.value > 0 && !isShadow.value)
+const needsDetails = computed(() => !props.observation || !hasCount.value ||
+  (availableResetCount.value > 0 && !resetCreditExpirations.value.length))
 
 const resetCreditDetailsTitle = computed(() =>
   resetCreditExpirations.value
@@ -372,6 +365,7 @@ const resetButtonTitle = computed(() => {
 // "次数" button doubles as the upstream-query trigger and the count display.
 // Tooltip differs between "click to load" (no data yet) and "click to refresh".
 const countButtonTitle = computed(() => {
+  if (props.observation) return t('admin.accounts.openaiQuotaReset.details')
   if (!data.value) return t('admin.accounts.openaiQuotaReset.countTooltipLoad')
   return t('admin.accounts.openaiQuotaReset.countTooltipRefresh')
 })
@@ -417,15 +411,16 @@ const extractErrorMessage = (e: unknown): string => {
   // bypass the flattening, and finally to the generic i18n string.
   const err = e as {
     message?: string
+    status?: number
     reason?: string
     response?: { data?: { message?: string; error?: string } }
   }
-  return (
+  return codexQuotaMessage(
     err?.message ||
     err?.reason ||
     err?.response?.data?.message ||
     err?.response?.data?.error ||
-    t('common.error')
+    t('common.error'), t, err?.status
   )
 }
 
@@ -545,6 +540,24 @@ watch(
     showResetConfirm.value = false
     showResetCreditDetails.value = false
   }
+)
+
+watch(
+  () => props.observation,
+  (observation) => {
+    if (loading.value || resetting.value || observation?.source !== 'active' || !observation.updated_at) return
+    const fetchedAt = Date.parse(observation.updated_at) / 1000
+    if (!Number.isFinite(fetchedAt)) return
+    if (observation.codex_credits && fetchedAt >= (creditsData.value?.fetched_at ?? 0)) {
+      creditsData.value = { credits: observation.codex_credits, fetched_at: fetchedAt }
+    }
+    const count = observation.codex_reset_count
+    if (typeof count !== 'number' || count < 0 || fetchedAt < (data.value?.fetched_at ?? 0)) return
+    if (!data.value || availableResetCount.value !== count) {
+      data.value = { fetched_at: fetchedAt, rate_limit_reset_credits: { available_count: count } }
+    }
+  },
+  { immediate: true }
 )
 
 watch(
