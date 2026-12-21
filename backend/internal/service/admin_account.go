@@ -2004,6 +2004,9 @@ func (s *adminServiceImpl) EnsureOpenAIPrivacy(ctx context.Context, account *Acc
 	if account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth {
 		return ""
 	}
+	if s.cfg != nil && s.cfg.Gateway.OpenAIOAuthSkipTrainingOptOut {
+		return "" // 配置为保持账号的训练数据共享设置原样
+	}
 	if s.privacyClientFactory == nil {
 		return ""
 	}

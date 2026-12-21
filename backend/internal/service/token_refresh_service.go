@@ -69,6 +69,7 @@ type TokenRefreshService struct {
 	// OpenAI privacy: 刷新成功后检查并设置 training opt-out
 	privacyClientFactory PrivacyClientFactory
 	proxyRepo            ProxyRepository
+	skipTrainingOptOut   bool // gateway.openai_oauth_skip_training_opt_out：账号的训练数据共享设置保持原样
 
 	stopCh        chan struct{}
 	stopOnce      sync.Once
@@ -99,20 +100,23 @@ func NewTokenRefreshService(
 	grokOAuthServices ...*GrokOAuthService,
 ) *TokenRefreshService {
 	refreshCfg := &config.TokenRefreshConfig{}
+	skipTrainingOptOut := false
 	if cfg != nil {
 		refreshCfg = &cfg.TokenRefresh
+		skipTrainingOptOut = cfg.Gateway.OpenAIOAuthSkipTrainingOptOut
 	}
 	runCtx, runCancel := context.WithCancel(context.Background())
 	s := &TokenRefreshService{
-		accountRepo:      accountRepo,
-		refreshPolicy:    DefaultBackgroundRefreshPolicy(),
-		cfg:              refreshCfg,
-		cacheInvalidator: cacheInvalidator,
-		schedulerCache:   schedulerCache,
-		tempUnschedCache: tempUnschedCache,
-		stopCh:           make(chan struct{}),
-		runCtx:           runCtx,
-		runCancel:        runCancel,
+		accountRepo:        accountRepo,
+		refreshPolicy:      DefaultBackgroundRefreshPolicy(),
+		cfg:                refreshCfg,
+		cacheInvalidator:   cacheInvalidator,
+		schedulerCache:     schedulerCache,
+		tempUnschedCache:   tempUnschedCache,
+		stopCh:             make(chan struct{}),
+		runCtx:             runCtx,
+		runCancel:          runCancel,
+		skipTrainingOptOut: skipTrainingOptOut,
 	}
 	if pager, ok := accountRepo.(OAuthRefreshCandidatePager); ok {
 		s.candidatePager = pager
@@ -1453,6 +1457,9 @@ func isNonRetryableRefreshError(err error) bool {
 // 未设置则调用 disableOpenAITraining 并持久化结果到 Extra。
 func (s *TokenRefreshService) ensureOpenAIPrivacy(ctx context.Context, account *Account) {
 	if account.Platform != PlatformOpenAI || account.Type != AccountTypeOAuth {
+		return
+	}
+	if s.skipTrainingOptOut {
 		return
 	}
 	if s.privacyClientFactory == nil {

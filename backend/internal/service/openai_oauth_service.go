@@ -18,6 +18,7 @@ type OpenAIOAuthService struct {
 	proxyRepo            ProxyRepository
 	oauthClient          OpenAIOAuthClient
 	privacyClientFactory PrivacyClientFactory // 用于调用 chatgpt.com/backend-api（ImpersonateChrome）
+	skipTrainingOptOut   bool                 // gateway.openai_oauth_skip_training_opt_out：不自动关闭训练数据共享
 }
 
 // NewOpenAIOAuthService creates a new OpenAI OAuth service
@@ -33,6 +34,12 @@ func NewOpenAIOAuthService(proxyRepo ProxyRepository, oauthClient OpenAIOAuthCli
 // 用于调用 chatgpt.com/backend-api 获取账号信息（plan_type 等）。
 func (s *OpenAIOAuthService) SetPrivacyClientFactory(factory PrivacyClientFactory) {
 	s.privacyClientFactory = factory
+}
+
+// SetSkipTrainingOptOut 为 true 时，换取/刷新令牌后不再自动关闭账号的训练数据共享，
+// 账号的 "Improve the model for everyone" 设置保持原样（对应 gateway.openai_oauth_skip_training_opt_out）。
+func (s *OpenAIOAuthService) SetSkipTrainingOptOut(skip bool) {
+	s.skipTrainingOptOut = skip
 }
 
 // OpenAIAuthURLResult contains the authorization URL and session info
@@ -303,7 +310,10 @@ func (s *OpenAIOAuthService) enrichTokenInfo(ctx context.Context, tokenInfo *Ope
 		}
 	}
 
-	// 尝试设置隐私（关闭训练数据共享），best-effort
+	// 尝试设置隐私（关闭训练数据共享），best-effort；配置为保持账号设置原样时跳过
+	if s.skipTrainingOptOut {
+		return
+	}
 	tokenInfo.PrivacyMode = disableOpenAITraining(ctx, s.privacyClientFactory, tokenInfo.AccessToken, proxyURL)
 }
 
