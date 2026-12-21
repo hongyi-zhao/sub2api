@@ -25,6 +25,8 @@ type codexPollWindow struct {
 	ResetAfter int64    `json:"reset_after_seconds"`
 }
 type codexPollLimits struct {
+	Allowed   *bool            `json:"allowed"`
+	Reached   *bool            `json:"limit_reached"`
 	Primary   *codexPollWindow `json:"primary_window"`
 	Secondary *codexPollWindow `json:"secondary_window"`
 }

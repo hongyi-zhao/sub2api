@@ -1075,6 +1075,8 @@ type GatewayConfig struct {
 	OpenAIOAuthSkipTrainingOptOut bool `mapstructure:"openai_oauth_skip_training_opt_out"`
 	// OpenAICodexLiveModels limits local OAuth routing to the account's live Codex entitlement.
 	OpenAICodexLiveModels bool `mapstructure:"openai_codex_live_models"`
+	// Prefer another eligible upstream over repeated attempts on a failed one.
+	OpenAIFastFailover bool `mapstructure:"openai_fast_failover"`
 	// GrokResponseHeaderTimeout bounds the pre-first-byte wait for xAI/Grok.
 	// A zero value uses the provider-safe default instead of the generic gateway timeout.
 	GrokResponseHeaderTimeout int `mapstructure:"grok_response_header_timeout"`
@@ -2571,6 +2573,7 @@ func setDefaults() {
 	viper.SetDefault("gateway.disable_openai_transport_error_cooldown", false)
 	viper.SetDefault("gateway.openai_oauth_skip_training_opt_out", false)
 	viper.SetDefault("gateway.openai_codex_live_models", true)
+	viper.SetDefault("gateway.openai_fast_failover", true)
 	viper.SetDefault("gateway.grok_response_header_timeout", 120)
 	viper.SetDefault("gateway.openai_first_output_timeout_seconds", 0)
 	viper.SetDefault("gateway.openai_high_effort_first_output_timeout_seconds", 0)

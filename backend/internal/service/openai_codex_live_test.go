@@ -22,12 +22,13 @@ func (r liveCodexAccounts) ListByGroup(context.Context, int64) ([]Account, error
 }
 
 type liveCodexTestCatalog struct {
-	downgraded  atomic.Bool
-	usageStatus atomic.Int32
-	modelStatus atomic.Int32
-	modelCalls  atomic.Int32
-	usageCalls  atomic.Int32
-	empty       atomic.Bool
+	freeDepleted atomic.Bool
+	downgraded   atomic.Bool
+	usageStatus  atomic.Int32
+	modelStatus  atomic.Int32
+	modelCalls   atomic.Int32
+	usageCalls   atomic.Int32
+	empty        atomic.Bool
 }
 
 func newLiveCodexTestService(t *testing.T) (*OpenAIGatewayService, []Account, *liveCodexTestCatalog) {
@@ -70,6 +71,10 @@ func newLiveCodexTestService(t *testing.T) (*OpenAIGatewayService, []Account, *l
 				return
 			}
 			plan := "free"
+			if id == "free" && catalog.freeDepleted.Load() {
+				_, _ = fmt.Fprint(w, `{"plan_type":"free","rate_limit":{"primary_window":{"used_percent":100,"limit_window_seconds":604800,"reset_after_seconds":300}}}`)
+				return
+			}
 			if id == "paid" && !catalog.downgraded.Load() {
 				plan = "prolite"
 			}

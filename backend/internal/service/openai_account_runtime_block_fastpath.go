@@ -93,6 +93,13 @@ func isOpenAIAccount(account *Account) bool {
 // handleOpenAIAccountUpstreamError expects canonicalModel to be the model used
 // for scheduling after applying account mapping exactly once.
 func (s *OpenAIGatewayService) handleOpenAIAccountUpstreamError(ctx context.Context, account *Account, statusCode int, headers http.Header, responseBody []byte, canonicalModel ...string) bool {
+	// The scheduler backs off the affected model. A provider's HTTP 403
+	// for just one model is not an account-wide credential failure.
+	if shouldSwitch, classified := s.openAIFastFailure(account, statusCode, "", responseBody); classified {
+		if openAIModelDenied(statusCode, responseBody) || (!shouldSwitch && !isOpenAIImagesSelfBuiltRequest(ctx)) {
+			return false
+		}
+	}
 	if account != nil && account.Platform == PlatformGrok && isGrokContentPolicyRejection(statusCode, responseBody) {
 		return false
 	}
@@ -570,6 +577,9 @@ func (s *OpenAIGatewayService) clearOpenAIAccountRuntimeBlockIfUnchanged(account
 func (s *OpenAIGatewayService) isOpenAIAccountRequestRuntimeBlocked(account *Account, requestedModel string) bool {
 	if s == nil {
 		return false
+	}
+	if account != nil && s.openAIRouteUnavailable(account, canonicalOpenAIAccountSchedulingModel(account, requestedModel), time.Now()) {
+		return true
 	}
 	snapshot := s.peekOpenAIAccountRuntimeBlock(account)
 	if snapshot.blocked {

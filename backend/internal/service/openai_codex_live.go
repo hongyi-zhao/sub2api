@@ -32,6 +32,9 @@ func (s *OpenAIGatewayService) withLiveCodexRouting(ctx context.Context) context
 // satisfy the account's actual entitlement. The image API is a separate catalog.
 func (s *OpenAIGatewayService) liveCodexAllows(ctx context.Context, account *Account, model string) bool {
 	model = strings.TrimSpace(model)
+	if s.openAIRouteUnavailable(account, model, time.Now()) {
+		return false
+	}
 	if !s.liveCodexEnabled(account) || model == "" || IsGPTImageGenerationModel(model) {
 		return true
 	}
@@ -62,7 +65,7 @@ func (s *OpenAIGatewayService) liveCodexAllows(ctx context.Context, account *Acc
 		return false
 	}
 	_, allowed := manifest.liveCodexIDs[model]
-	return allowed
+	return allowed && !s.openAIRouteUnavailable(account, model, time.Now())
 }
 
 func invalidLiveCodexCatalog(reason string) error {
@@ -76,6 +79,7 @@ func invalidLiveCodexCatalog(reason string) error {
 // Re-evaluate plan_type and models as a single transaction on each refresh.
 func (s *OpenAIGatewayService) liveCodexManifest(ctx context.Context, request openAIModelsRequest, body []byte) (*OpenAIModelsResponse, error) {
 	request.url = liveCodexUsageURL
+	started := time.Now()
 	usage, err := s.fetchOpenAIModelsUpstream(ctx, request, "")
 	if err != nil {
 		return nil, err
@@ -86,6 +90,7 @@ func (s *OpenAIGatewayService) liveCodexManifest(ctx context.Context, request op
 	if json.Unmarshal(usage.Body, &entitlement) != nil || strings.TrimSpace(entitlement.Plan) == "" {
 		return nil, invalidLiveCodexCatalog("missing plan_type")
 	}
+	s.observeCodexQuotaBody(request.credentialAccountID, started, usage.Body)
 	return liveCodexFilter(body, strings.TrimSpace(entitlement.Plan), request.accountID, "")
 }
 
@@ -139,15 +144,18 @@ func liveCodexFilter(body []byte, plan string, accountID int64, rejected string)
 // that model from this account's cached catalogs until the next refresh.
 // Keep unrelated requests and in-flight readers on immutable snapshots.
 func (s *OpenAIGatewayService) rejectLiveCodexModel(account *Account, model string, status int, body []byte) bool {
-	if !s.liveCodexEnabled(account) || model == "" || IsGPTImageGenerationModel(model) ||
+	if model == "" || IsGPTImageGenerationModel(model) ||
 		(status != http.StatusBadRequest && status != http.StatusNotFound && status != http.StatusForbidden) {
 		return false
 	}
 	if hit, _, _ := detectOpenAICyberPolicy(body); hit {
 		return false
 	}
-	if !isResponsesProbeModelUnavailable(status, body) && !isOpenAICompatibleModelNotFoundBody(body) {
+	if !openAIModelDenied(status, body) {
 		return false
+	}
+	if !s.liveCodexEnabled(account) {
+		return s.fastOpenAIRouting(account)
 	}
 	c := &s.openAIModelsCache
 	c.mu.Lock()

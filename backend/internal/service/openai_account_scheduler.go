@@ -2623,6 +2623,9 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 		return false
 	}
 	accountID := account.ID
+	if !success && len(observedErr) > 0 {
+		s.recordOpenAIRouteFailure(account, model, observedErr[0], time.Now())
+	}
 	healthTripped := false
 	if s != nil && s.rateLimitService != nil {
 		if success {

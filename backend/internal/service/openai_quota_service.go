@@ -134,6 +134,7 @@ type OpenAIQuotaResetResult struct {
 // for OpenAI OAuth accounts. It reuses the privacy client factory so all calls
 // flow through the impersonated HTTP client (Cloudflare-friendly TLS fingerprint).
 type OpenAIQuotaService struct {
+	routeObserver        *OpenAIGatewayService
 	accountRepo          AccountRepository
 	proxyRepo            ProxyRepository
 	tokenProvider        *OpenAITokenProvider
@@ -182,6 +183,7 @@ func (s *OpenAIQuotaService) queryUsage(ctx context.Context, accountID int64, re
 // A dashboard poll shares the authorized client and identity recovery path, but
 // only reads /wham/usage. It never requests credit details or mutates status.
 func (s *OpenAIQuotaService) fetchQuota(ctx context.Context, accountID int64, refresh bool, poll *codexQuotaPoll) (*OpenAIQuotaUsage, error) {
+	started := time.Now()
 	accessToken, chatGPTAccountID, proxyURL, fedRAMP, err := s.prepareUpstreamCall(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -238,6 +240,13 @@ func (s *OpenAIQuotaService) fetchQuota(ctx context.Context, accountID int64, re
 			}
 			slog.Warn("openai_quota_query_failed", "account_id", accountID, "status", status)
 			return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_UPSTREAM_ERROR", "quota service returned HTTP %d", status)
+		}
+		if s.routeObserver != nil && owner != nil {
+			if poll != nil {
+				s.routeObserver.observeCodexQuota(owner.ID, started, poll)
+			} else {
+				s.routeObserver.observeCodexQuotaBody(owner.ID, started, resp.Bytes())
+			}
 		}
 		break
 	}

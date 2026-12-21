@@ -200,6 +200,7 @@ func ProvideOpenAIQuotaService(
 	openAIGatewayService *OpenAIGatewayService,
 ) *OpenAIQuotaService {
 	service := NewOpenAIQuotaService(accountRepo, proxyRepo, tokenProvider, privacyClientFactory, referralClient)
+	service.routeObserver = openAIGatewayService
 	service.agentIdentityWS = openAIGatewayService
 	return service
 }
