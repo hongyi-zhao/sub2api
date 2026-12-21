@@ -13,6 +13,7 @@ export function useCodexQuotaPoll(
   request: (force: boolean) => void
 ) {
   const countdown = ref(0)
+  const canCheckNow = ref(false)
   const mounted = ref(false)
   let due = 0
   let blockedUntil = 0
@@ -28,7 +29,9 @@ export function useCodexQuotaPoll(
   }
   function tick() {
     clear()
+    canCheckNow.value = false
     if (paused || !available()) return
+    canCheckNow.value = !busy.value && Date.now() >= blockedUntil
     const remaining = Math.max(due, blockedUntil) - Date.now()
     countdown.value = Math.max(0, Math.ceil(remaining / 1000))
     if (remaining <= 0 && !busy.value) {
@@ -45,6 +48,7 @@ export function useCodexQuotaPoll(
   }
   function suspend() {
     paused = true
+    canCheckNow.value = false
     countdown.value = 0
     clear()
   }
@@ -55,9 +59,7 @@ export function useCodexQuotaPoll(
     due = 0
     tick()
   }
-  watch(busy, (loading, previous) => {
-    if (!loading && previous) tick()
-  }, { flush: 'post' })
+  watch(busy, tick, { flush: 'post' })
   watch(usage, snapshot => {
     const retry = snapshot?.codex_retry_after_seconds ?? 0
     if (retry > 0) {
@@ -87,5 +89,5 @@ export function useCodexQuotaPoll(
   }, { flush: 'post' })
   onMounted(() => { mounted.value = true })
   onBeforeUnmount(suspend)
-  return { countdown, refresh }
+  return { countdown, refresh, canCheckNow }
 }

@@ -794,9 +794,8 @@ const usageBatchLoadingByAccountId = ref<Record<string, boolean>>({})
 const usageBatchRequestTokenByAccountId = ref<Record<string, number>>({})
 const usageBatchCache = new Map<number, { data: AccountUsageInfo; ts: number; refreshKey: string }>()
 const USAGE_BATCH_CACHE_TTL = 5 * 60 * 1000
-const pendingUsageBatchIds = new Set<number>()
+const pendingUsageBatchIds = new Map<number, boolean>()
 let usageBatchFlushTimer: ReturnType<typeof setTimeout> | null = null
-let queuedUsageBatchForce = false
 let usageBatchRequestToken = 0
 
 const buildDefaultTodayStats = (): WindowStats => ({
@@ -842,15 +841,23 @@ const handleAccountUsageLoaded = (accountID: number, usage: AccountUsageInfo) =>
   setUsageBatchState(accountID, usage, null)
 }
 
-const flushQueuedUsageBatch = async () => {
+const flushQueuedUsageBatch = () => {
   usageBatchFlushTimer = null
-  const accountIDs = Array.from(pendingUsageBatchIds)
-  const force = queuedUsageBatchForce
-  const refreshKeys = new Map(accounts.value.map(account => [account.id, buildAccountUsageRefreshKey(account)]))
+  // Force applies to the entire HTTP batch. Keep one row's manual check
+  // separate from automatic reads that happen to start on the same tick.
+  const forced: number[] = []
+  const regular: number[] = []
+  for (const [id, force] of pendingUsageBatchIds) {
+    if (force) forced.push(id)
+    else regular.push(id)
+  }
   pendingUsageBatchIds.clear()
-  queuedUsageBatchForce = false
+  if (forced.length) void fetchUsageBatch(forced, true)
+  if (regular.length) void fetchUsageBatch(regular, false)
+}
 
-  if (accountIDs.length === 0) return
+const fetchUsageBatch = async (accountIDs: number[], force: boolean) => {
+  const refreshKeys = new Map(accounts.value.map(account => [account.id, buildAccountUsageRefreshKey(account)]))
 
   const requestTokensByAccount = accountIDs.reduce<Record<string, number>>((acc, accountID) => {
     acc[String(accountID)] = usageBatchRequestTokenByAccountId.value[String(accountID)] ?? 0
@@ -933,8 +940,7 @@ const queueBatchedUsage = (account: Account, options?: { force?: boolean }) => {
     [key]: ++usageBatchRequestToken
   }
   setUsageBatchLoading(cacheKey, true)
-  pendingUsageBatchIds.add(cacheKey)
-  queuedUsageBatchForce = queuedUsageBatchForce || force
+  pendingUsageBatchIds.set(cacheKey, force || pendingUsageBatchIds.get(cacheKey) === true)
 
   if (usageBatchFlushTimer !== null) return
   usageBatchFlushTimer = setTimeout(() => {

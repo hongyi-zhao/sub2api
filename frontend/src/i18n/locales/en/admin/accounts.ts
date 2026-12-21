@@ -1828,6 +1828,8 @@ export default {
         quotaRemaining: 'Left',
         quotaReset: 'Resets {time}',
         quotaNext: 'Next check in {seconds}s',
+        quotaCheckNow: 'Check now',
+        quotaCheckNowHint: 'Refresh quota for this account without redeeming a reset. Paused while offline, inactive, checking or waiting to retry.',
         quotaCadence: 'Reads quota every 15 seconds in the foreground. Pauses offline and in hidden tabs. Rate limits and authorization errors delay retries.',
         quotaChecking: 'Checking…',
         quotaUnauthorized: 'Upstream authentication failed (401).',

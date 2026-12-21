@@ -191,6 +191,43 @@ describe('admin AccountsView lite account list', () => {
     vi.restoreAllMocks()
   })
 
+  it('forces only the clicked Codex row and preserves each row’s automatic cadence', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    vi.spyOn(window, 'matchMedia').mockImplementation(() => ({
+      matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    }) as unknown as MediaQueryList)
+    listAccounts.mockResolvedValueOnce({
+      items: [listRow, { ...listRow, id: 43, name: 'other' }], total: 2, page: 1, page_size: 20, pages: 1
+    })
+    const wrapper = mountView(true, true)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getBatchUsage).toHaveBeenCalledWith([42, 43], false)
+    const button = wrapper.get<HTMLButtonElement>('[data-account-name="compact row"] [data-testid="codex-quota-check-now"]')
+    await vi.advanceTimersByTimeAsync(7_999)
+    await button.trigger('click')
+    expect(button.element.disabled).toBe(true)
+    await button.trigger('click')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getBatchUsage).toHaveBeenCalledTimes(2)
+    expect(getBatchUsage).toHaveBeenLastCalledWith([42], true)
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect(getBatchUsage).toHaveBeenCalledTimes(3)
+    expect(getBatchUsage).toHaveBeenLastCalledWith([43], false)
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(getBatchUsage).toHaveBeenCalledTimes(4)
+    expect(getBatchUsage).toHaveBeenLastCalledWith([42], false)
+    // Row 43's automatic timer just fired and queued a batch for the next
+    // event-loop turn. A click on 42 must not force the other account.
+    await vi.advanceTimersByTimeAsync(6_999)
+    await button.trigger('click')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getBatchUsage.mock.calls.slice(4)).toEqual([[[42], true], [[43], false]])
+    expect(listAccounts).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it('polls visible Codex rows through the batch route without the five-minute cache', async () => {
     vi.useFakeTimers()
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)

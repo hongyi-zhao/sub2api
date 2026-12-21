@@ -158,7 +158,7 @@
         />
       </div>
       <div v-else-if="loading" class="h-3 w-28 animate-pulse rounded bg-gray-200 dark:bg-gray-700" />
-      <div class="text-[10px] tabular-nums text-gray-500 dark:text-gray-400"
+      <div class="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] tabular-nums text-gray-500 dark:text-gray-400"
         :title="t('admin.accounts.usageWindow.quotaCadence')">
         <template v-if="hasOpenAIQuotaObservation">
           {{ t('admin.accounts.usageWindow.quotaObservedAt') }}
@@ -166,10 +166,19 @@
             {{ new Date(usageInfo.updated_at).toLocaleTimeString([], { hour12: false }) }}
           </time>
           <span v-else>{{ t('admin.accounts.usageWindow.quotaObservationUnknown') }}</span>
-          ·
+          <span v-if="loading || countdown > 0" aria-hidden="true">·</span>
         </template>
         <span v-if="loading">{{ t('admin.accounts.usageWindow.quotaChecking') }}</span>
         <span v-else-if="countdown > 0">{{ t('admin.accounts.usageWindow.quotaNext', { seconds: countdown }) }}</span>
+        <button
+          type="button"
+          data-testid="codex-quota-check-now"
+          class="inline-flex min-h-5 shrink-0 items-center rounded border border-current px-1.5 text-[11px] font-medium text-primary-600 hover:bg-primary-50 focus-visible:outline focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-50 dark:text-primary-300 dark:hover:bg-primary-950"
+          :disabled="!canCheckNow || loading"
+          :aria-busy="loading"
+          :title="t('admin.accounts.usageWindow.quotaCheckNowHint')"
+          @click.stop="refreshCodex(true)"
+        >{{ t('admin.accounts.usageWindow.quotaCheckNow') }}</button>
       </div>
       <OpenAIQuotaResetCell
         :account="account"
@@ -1604,7 +1613,7 @@ const loadUsage = async (options?: { source?: 'passive' | 'active'; bypassCache?
   }
 }
 
-const { countdown, refresh: refreshCodex } = useCodexQuotaPoll(
+const { countdown, canCheckNow, refresh: refreshCodex } = useCodexQuotaPoll(
   computed(() => isCodex.value && !['inactive', 'disabled'].includes(props.account.status) &&
     (!shouldLazyLoadOnMobile.value || hasEnteredViewport.value)
     ? props.account.id : null),

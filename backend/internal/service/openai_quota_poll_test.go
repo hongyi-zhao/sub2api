@@ -174,6 +174,46 @@ func TestCodexQuotaPollInactiveParentAndResume(t *testing.T) {
 	require.EqualValues(t, 1, count.Load())
 }
 
+func TestCodexQuotaPollCheckNowIsScopedAndReadOnly(t *testing.T) {
+	var owner, peer atomic.Int32
+	svc, repo := newPollFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		var count int32
+		switch r.Header.Get("ChatGPT-Account-ID") {
+		case "test-owner":
+			count = owner.Add(1)
+		case "test-peer":
+			count = peer.Add(1)
+		default:
+			t.Error("unexpected account")
+		}
+		fmt.Fprintf(w, `{"rate_limit":{"primary_window":{"used_percent":%d}},"rate_limit_reset_credits":{"available_count":2}}`, count)
+	})
+	ctx := context.Background()
+	rows, failures, err := svc.GetUsageBatch(ctx, []int64{101, 103}, false)
+	require.NoError(t, err)
+	require.Empty(t, failures)
+	require.Equal(t, 1., rows[101].FiveHour.Utilization)
+	require.Equal(t, 1., rows[103].FiveHour.Utilization)
+	first := rows[101].UpdatedAt
+	rows, failures, err = svc.GetUsageBatch(ctx, []int64{101}, true)
+	require.NoError(t, err)
+	require.Empty(t, failures)
+	require.Len(t, rows, 1)
+	require.Equal(t, 2., rows[101].FiveHour.Utilization)
+	require.True(t, rows[101].UpdatedAt.After(*first))
+	require.Equal(t, 2, *rows[101].CodexResetCount)
+	fresh, err := svc.GetUsage(ctx, 101, true)
+	require.NoError(t, err)
+	require.Equal(t, 3., fresh.FiveHour.Utilization)
+	cached, err := svc.GetUsage(ctx, 101, false)
+	require.NoError(t, err)
+	require.Equal(t, fresh.UpdatedAt, cached.UpdatedAt)
+	require.Equal(t, 3., cached.FiveHour.Utilization)
+	require.EqualValues(t, 3, owner.Load())
+	require.EqualValues(t, 1, peer.Load())
+	require.Zero(t, repo.extraUpdateCalls)
+}
+
 func TestCodexQuotaPollSingleflight(t *testing.T) {
 	var count atomic.Int32
 	svc, _ := newPollFixture(t, func(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +224,7 @@ func TestCodexQuotaPollSingleflight(t *testing.T) {
 	svc.usageLogRepo = &usageBatchLogRepoStub{}
 	rows := make(chan *UsageInfo, 16)
 	for i := 0; i < cap(rows); i++ {
-		go func() { u, _ := svc.GetUsage(context.Background(), 101); rows <- u }()
+		go func(force bool) { u, _ := svc.GetUsage(context.Background(), 101, force); rows <- u }(i%2 == 0)
 	}
 	for i := 0; i < cap(rows); i++ {
 		row := <-rows

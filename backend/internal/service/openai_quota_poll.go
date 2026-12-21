@@ -188,13 +188,27 @@ func (s *AccountUsageService) getAccountRowUsage(ctx context.Context, account *A
 	})
 	// Fingerprint a credential generation; never retain a bearer in cache keys.
 	key := fmt.Sprintf("%d:%x", owner.ID, sha256.Sum256([]byte(owner.GetChatGPTAccountID()+"\x00"+owner.GetCredential("organization_id")+"\x00"+owner.GetOpenAIAccessToken())))
+	render := func(entry codexPollEntry) *UsageInfo {
+		now := time.Now()
+		usage := entry.usage(account, now, adminaccess.RestrictedFromContext(ctx) == nil)
+		s.addCodexWindowStats(ctx, account, usage, now)
+		return usage
+	}
+	// Keep ordinary cache hits outside singleflight. A concurrent "Check now"
+	// can share a running upstream read, but must never join a cache-only hit.
+	requestedAt := time.Now()
+	if prior, ok := c.entries.Get(key); ok {
+		entry := prior.(codexPollEntry)
+		if requestedAt.Before(entry.retryAt) || (!force && requestedAt.Sub(entry.started) < 12*time.Second) {
+			return render(entry), nil
+		}
+	}
 	ch := c.group.DoChan(key, func() (any, error) {
 		var entry codexPollEntry
 		if prior, ok := c.entries.Get(key); ok {
 			entry = prior.(codexPollEntry)
-			// Anchor freshness to the network start. A little margin absorbs
-			// timer jitter in successive 15 s foreground polls.
-			if time.Now().Before(entry.retryAt) || (!force && time.Since(entry.started) < 12*time.Second) {
+			// A read may have finished while this caller was joining the group.
+			if time.Now().Before(entry.retryAt) || !entry.started.Before(requestedAt) {
 				return entry, nil
 			}
 		}
@@ -233,11 +247,7 @@ func (s *AccountUsageService) getAccountRowUsage(ctx context.Context, account *A
 		if result.Err != nil {
 			return nil, result.Err
 		}
-		entry := result.Val.(codexPollEntry)
-		now := time.Now()
-		usage := entry.usage(account, now, adminaccess.RestrictedFromContext(ctx) == nil)
-		s.addCodexWindowStats(ctx, account, usage, now)
-		return usage, nil
+		return render(result.Val.(codexPollEntry)), nil
 	}
 }
 

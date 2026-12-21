@@ -582,6 +582,8 @@ export default {
         quotaRemaining: '余',
         quotaReset: '{time} 重置',
         quotaNext: '{seconds} 秒后查询',
+        quotaCheckNow: '立即查询',
+        quotaCheckNowHint: '仅读取此账号的最新额度，不兑换重置次数。离线、停用、查询中或上游限制期间暂不可用。',
         quotaCadence: '前台每 15 秒读取一次上游额度。隐藏、离线时暂停，遇到限流或授权失败会延后重试。',
         quotaChecking: '查询中…',
         quotaUnauthorized: '上游暂未接受此次认证（401）。',
