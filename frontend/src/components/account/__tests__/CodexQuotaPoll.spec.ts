@@ -69,6 +69,27 @@ describe('Codex dashboard quota', () => {
     expect(getUsage).toHaveBeenCalledTimes(3)
   })
 
+  it('skips inactive rows, resumes on enable and keeps temporary cooldowns distinct', async () => {
+    const cell = mount(AccountUsageCell, {
+      props: { account: { ...account, status: 'inactive' as const } },
+      global: { stubs: { OpenAIQuotaResetCell: true } }
+    })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(getUsage).not.toHaveBeenCalled()
+    await cell.setProps({ account: { ...account, overload_until: '2026-01-01T11:06:05Z' } })
+    await flushPromises()
+    expect(getUsage).toHaveBeenCalledTimes(1)
+    await cell.setProps({ account: { ...account, status: 'inactive' } })
+    await cell.setProps({ manualRefreshToken: 2 })
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(getUsage).toHaveBeenCalledTimes(1)
+    await cell.setProps({ account })
+    await flushPromises()
+    expect(getUsage).toHaveBeenCalledTimes(2)
+    cell.unmount()
+  })
+
   it('pauses hidden or offline and coalesces resume events', async () => {
     hidden = true
     const cell = mountCell()

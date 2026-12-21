@@ -147,6 +147,33 @@ func TestCodexQuotaPollErrorsKeepObservation(t *testing.T) {
 	}
 }
 
+func TestCodexQuotaPollInactiveParentAndResume(t *testing.T) {
+	var count atomic.Int32
+	svc, repo := newPollFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		count.Add(1)
+		fmt.Fprint(w, `{"rate_limit":{"primary_window":{"used_percent":27}}}`)
+	})
+	ctx := context.Background()
+	owner := repo.accounts[101]
+	for _, status := range []string{"inactive", StatusDisabled} {
+		owner.Status = status
+		rows, failures, err := svc.GetUsageBatch(ctx, []int64{101, 102}, true)
+		require.NoError(t, err)
+		require.Empty(t, failures)
+		require.Equal(t, "passive", rows[101].Source)
+		require.Equal(t, "passive", rows[102].Source)
+		require.Empty(t, rows[101].ErrorCode)
+		require.Zero(t, count.Load())
+	}
+	owner.Status = StatusActive
+	cooldown := time.Now().Add(time.Minute)
+	owner.OverloadUntil = &cooldown
+	row, err := svc.GetUsage(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Equal(t, "active", row.Source)
+	require.EqualValues(t, 1, count.Load())
+}
+
 func TestCodexQuotaPollSingleflight(t *testing.T) {
 	var count atomic.Int32
 	svc, _ := newPollFixture(t, func(w http.ResponseWriter, r *http.Request) {

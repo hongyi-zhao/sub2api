@@ -165,6 +165,20 @@ func (s *AccountUsageService) getAccountRowUsage(ctx context.Context, account *A
 			return nil, infraerrors.NotFound("OPENAI_QUOTA_ACCOUNT_NOT_FOUND", "quota source unavailable")
 		}
 	}
+	// A stale list or an enabled shadow must not poll an inactive credential
+	// owner. Cooldowns and temporary scheduling limits are not an opt-out.
+	if codexPollPaused(account) || codexPollPaused(owner) {
+		now := time.Now()
+		usage := &UsageInfo{Source: "passive"}
+		applyExtraToUsage(usage, account.Extra, now)
+		for _, window := range []*UsageProgress{usage.FiveHour, usage.SevenDay} {
+			if window != nil && window.ResetsAt != nil && !window.ResetsAt.After(now) {
+				window.UtilizationUnknown = true
+			}
+		}
+		s.addCodexWindowStats(ctx, account, usage, now)
+		return usage, nil
+	}
 	c := &s.codexPoll
 	c.once.Do(func() {
 		c.entries = cache.New(24*time.Hour, 10*time.Minute)
@@ -223,6 +237,10 @@ func (s *AccountUsageService) getAccountRowUsage(ctx context.Context, account *A
 		s.addCodexWindowStats(ctx, account, usage, now)
 		return usage, nil
 	}
+}
+
+func codexPollPaused(a *Account) bool {
+	return a.Status == "inactive" || a.Status == StatusDisabled || a.IsSyntheticUITest()
 }
 
 func (entry *codexPollEntry) usage(account *Account, now time.Time, showCredits bool) *UsageInfo {

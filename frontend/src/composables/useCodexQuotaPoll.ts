@@ -45,6 +45,7 @@ export function useCodexQuotaPoll(
   }
   function suspend() {
     paused = true
+    countdown.value = 0
     clear()
   }
   function resume() {

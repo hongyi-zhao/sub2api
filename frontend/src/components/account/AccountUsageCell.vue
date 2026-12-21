@@ -1605,7 +1605,8 @@ const loadUsage = async (options?: { source?: 'passive' | 'active'; bypassCache?
 }
 
 const { countdown, refresh: refreshCodex } = useCodexQuotaPoll(
-  computed(() => isCodex.value && (!shouldLazyLoadOnMobile.value || hasEnteredViewport.value)
+  computed(() => isCodex.value && !['inactive', 'disabled'].includes(props.account.status) &&
+    (!shouldLazyLoadOnMobile.value || hasEnteredViewport.value)
     ? props.account.id : null),
   loading, usageInfo,
   force => { void loadUsage(force ? { source: 'active', bypassCache: true } : undefined) }
