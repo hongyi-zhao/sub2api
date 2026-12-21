@@ -53,6 +53,9 @@ func isExplicitOpenAICompactRequest(c *gin.Context, body []byte) bool {
 // for the client-visible model. The process-wide fallback is used only when
 // that account has no matching compact rule.
 func (s *OpenAIGatewayService) resolveOpenAICompactFallbackModel(account *Account, requestedModel string) string {
+	if s.liveCodexEnabled(account) {
+		return "" // keep live Codex on the requested model across accounts
+	}
 	requestedModel = strings.TrimSpace(requestedModel)
 	if account != nil {
 		if mapped, matched := account.ResolveCompactMappedModel(requestedModel); matched {

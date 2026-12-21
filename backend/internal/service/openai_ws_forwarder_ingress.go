@@ -421,6 +421,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			}
 		}
 		upstreamModel := normalizeOpenAIModelForUpstream(account, account.GetMappedModel(requestModel))
+		if !s.liveCodexAllows(ctx, account, upstreamModel) {
+			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "model unavailable on this account; reconnect", nil)
+		}
 		if modelMissing || upstreamModel != originalModel {
 			next, setErr := applyPayloadMutation(normalized, "model", upstreamModel)
 			if setErr != nil {

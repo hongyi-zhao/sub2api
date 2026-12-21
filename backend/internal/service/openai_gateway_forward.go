@@ -38,6 +38,11 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				model = fallback
 			}
 		}
+		// The account may have been pinned before a plan change or held in a queue.
+		// Give the scheduler a chance to pick another account before writing any bytes.
+		if !s.liveCodexAllows(ctx, account, model) {
+			return nil, &UpstreamFailoverError{StatusCode: http.StatusServiceUnavailable}
+		}
 		normalized, err := normalizeGPT63ResponsesRequest(body, model)
 		if err != nil {
 			if StopOpenAICompactSSEKeepaliveCommitted(c) || (c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")) {
@@ -1267,6 +1272,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				reqBody = nil
 				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Retrying non-WSv2 request after %s (account: %s)", reason, account.Name)
 				continue
+			}
+			if s.rejectLiveCodexModel(account, requestView.Model, resp.StatusCode, respBody) {
+				return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: respBody, ResponseHeaders: resp.Header.Clone()}
 			}
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, respBody, compactModelFallbackRetried,

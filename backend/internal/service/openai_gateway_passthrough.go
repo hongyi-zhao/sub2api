@@ -412,6 +412,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 				continue
 			}
 			upstreamMsg := sanitizeUpstreamErrorMessage(strings.TrimSpace(extractUpstreamErrorMessage(probeBody)))
+			if s.rejectLiveCodexModel(account, gjson.GetBytes(body, "model").String(), resp.StatusCode, probeBody) {
+				return nil, &UpstreamFailoverError{StatusCode: resp.StatusCode, ResponseBody: probeBody, ResponseHeaders: resp.Header.Clone()}
+			}
 			if retryBody, fallbackModel, retry := s.prepareOpenAICompactFallbackRetry(
 				c, account, requestedModel, body, resp.StatusCode, upstreamMsg, probeBody, compactModelFallbackRetried,
 			); retry {

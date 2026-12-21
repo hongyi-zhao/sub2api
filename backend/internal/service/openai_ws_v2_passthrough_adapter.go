@@ -755,6 +755,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		}
 	}
 	capturedSessionModel := openAIWSPassthroughPolicyModelForFrame(account, firstClientMessage)
+	if !s.liveCodexAllows(ctx, account, firstNonEmpty(capturedSessionModel, initialRequestModel)) {
+		return NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "model unavailable on this account; reconnect", nil)
+	}
 	if capturedSessionModel != "" && capturedSessionModel != strings.TrimSpace(gjson.GetBytes(firstClientMessage, "model").String()) {
 		firstClientMessage = s.ReplaceModelInBody(firstClientMessage, capturedSessionModel)
 	}
@@ -1119,6 +1122,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			model := openAIWSPassthroughPolicyModelForFrame(account, payload)
 			if model == "" {
 				model = capturedSessionModel
+			}
+			if (isResponseCreate || eventType == "session.update") && !s.liveCodexAllows(ctx, account, model) {
+				return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "model unavailable on this account; reconnect", nil)
 			}
 			if isResponseCreate && model != "" && model != strings.TrimSpace(gjson.GetBytes(payload, "model").String()) {
 				payload = s.ReplaceModelInBody(payload, model)

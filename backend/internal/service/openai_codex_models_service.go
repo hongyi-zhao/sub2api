@@ -118,6 +118,8 @@ type OpenAIModelsResponse struct {
 	sourceETags                  []string
 	upstreamSourceBody           []byte
 	convertedFromOpenAIModelList bool
+	liveCodexIDs                 map[string]struct{} // immutable, for scheduling only
+	liveCodexAccountID           int64
 	NotModified                  bool
 }
 
@@ -1781,6 +1783,7 @@ type openAIModelsRequest struct {
 	credentialAccount   *Account
 	accountConcurrency  int
 	useAPIKeyUpstream   bool
+	liveCodex           bool
 	// Cached bodies have already been converted to their requested format.
 	standardModelsList bool
 }
@@ -1866,8 +1869,8 @@ func (c *openAIModelsCache) set(key string, manifest *OpenAIModelsResponse, now 
 // FetchCodexModelsManifest fetches the live Codex models manifest from either
 // the ChatGPT backend for OAuth accounts or a custom upstream for API key accounts.
 //
-// After validating the stable top-level envelope, OAuth response bodies are
-// passed through verbatim. Custom API key manifests receive only the narrowly
+// Local live OAuth catalogs intersect the manifest with the server's plan.
+// Custom API key manifests receive only the narrowly
 // scoped compatibility adjustments required by custom-provider Codex clients.
 func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, account *Account, clientVersion, ifNoneMatch string) (*OpenAIModelsResponse, error) {
 	if account == nil {
@@ -1967,6 +1970,7 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 		credentialAccount:   credAccount,
 		accountConcurrency:  account.Concurrency,
 		useAPIKeyUpstream:   useAPIKeyUpstream,
+		liveCodex:           s.liveCodexEnabled(credAccount),
 	}
 	if useAPIKeyUpstream {
 		return s.fetchCachedOpenAIModels(ctx, request, s.fetchCodexModelsManifestUpstreamForRequest(request), ifNoneMatch)
@@ -2047,7 +2051,7 @@ func (s *OpenAIGatewayService) fetchCachedOpenAIModels(ctx context.Context, requ
 		return openAIModelsResponseForClient(manifest, ifNoneMatch), nil
 	}
 	resultCh := s.refreshCachedOpenAIModels(cacheKey, request, fetch)
-	if state == openAIModelsCacheStale {
+	if state == openAIModelsCacheStale && !request.liveCodex {
 		return openAIModelsResponseForClient(manifest, ifNoneMatch), nil
 	}
 	select {
@@ -2075,12 +2079,20 @@ func (s *OpenAIGatewayService) refreshCachedOpenAIModels(cacheKey string, reques
 		ctx, cancel := context.WithTimeout(context.Background(), codexModelsManifestRequestTimeout)
 		defer cancel()
 		ifNoneMatch := ""
-		if cached != nil {
+		if cached != nil && !request.liveCodex {
 			ifNoneMatch = cached.upstreamETag
 		}
 		manifest, err := fetch(ctx, ifNoneMatch)
 		if err != nil {
+			if request.liveCodex {
+				if stale := s.openAIModelsCache.liveCodexFallback(cacheKey, err, time.Now()); stale != nil {
+					return stale, nil
+				}
+			}
 			return nil, err
+		}
+		if request.liveCodex && manifest.NotModified {
+			return nil, invalidLiveCodexCatalog("unexpected 304")
 		}
 		if manifest.NotModified && cached != nil {
 			s.openAIModelsCache.set(cacheKey, cached, time.Now())
@@ -2234,6 +2246,9 @@ func (s *OpenAIGatewayService) fetchCodexModelsManifestUpstream(ctx context.Cont
 				retryable: true,
 			}
 		}
+	}
+	if request.liveCodex {
+		return s.liveCodexManifest(ctx, request, body)
 	}
 	etag := response.upstreamETag
 	manifest := &OpenAIModelsResponse{
@@ -2813,6 +2828,9 @@ func validateCodexModelsManifestEnvelope(body []byte) error {
 
 func buildOpenAIModelsCacheKey(request openAIModelsRequest) string {
 	hasher := sha256.New()
+	if request.liveCodex {
+		_, _ = hasher.Write([]byte("live-codex\n"))
+	}
 	_, _ = fmt.Fprintf(hasher, "%d\n%d\n%t\n%s\n%s\n", request.accountID, request.credentialAccountID, request.standardModelsList, request.proxyURL, request.url)
 	headerNames := make([]string, 0, len(request.headers))
 	for name := range request.headers {

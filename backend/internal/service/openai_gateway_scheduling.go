@@ -381,10 +381,16 @@ func openAISchedulingModelSupported(ctx context.Context, account *Account, reque
 			return false
 		}
 	}
-	if claimModel != requestedModel && supportsOpenAIRequestModel(account, claimModel, requireCompact) {
-		return true
+	if !(claimModel != requestedModel && supportsOpenAIRequestModel(account, claimModel, requireCompact)) &&
+		!supportsOpenAIRequestModel(account, requestedModel, requireCompact) {
+		return false
 	}
-	return supportsOpenAIRequestModel(account, requestedModel, requireCompact)
+	if ctx != nil {
+		if svc, ok := ctx.Value(liveCodexContextKey{}).(*OpenAIGatewayService); ok && svc.liveCodexEnabled(account) {
+			return svc.liveCodexAllows(ctx, account, resolveOpenAIAccountUpstreamModelForRequest(account, requestedModel, requireCompact))
+		}
+	}
+	return true
 }
 
 // noAvailableOpenAISelectionError builds the standard "no account available" error
@@ -879,6 +885,7 @@ func openAIQuotaAutoPauseSettingsFromContext(ctx context.Context) OpsOpenAIAccou
 }
 
 func (s *OpenAIGatewayService) withOpenAIQuotaAutoPauseContext(ctx context.Context) context.Context {
+	ctx = s.withLiveCodexRouting(ctx)
 	if s == nil || s.settingService == nil {
 		return ctx
 	}
