@@ -277,6 +277,17 @@ func TestCodexForkKeepsParentPromptCacheKeyUpstream(t *testing.T) {
 
 			parentHeader, parentBody := forward("parent-session", "parent-session")
 			parentKey := gjson.GetBytes(parentBody, "prompt_cache_key").String()
+			if passthrough {
+				// A native Codex client's passthrough request keeps its own cache key and
+				// session identity: forks are the client's business, as without a gateway.
+				_, forkBody := forward("parent-session", "fork-session")
+				require.Equal(t, "parent-session", parentKey)
+				require.Equal(t, "parent-session", gjson.GetBytes(forkBody, "prompt_cache_key").String())
+				require.Equal(t, "fork-session", gjson.GetBytes(forkBody, "client_metadata.session_id").String())
+				require.Equal(t, "parent-session", parentHeader.Get("session-id"))
+				require.Empty(t, parentHeader.Get("session_id"))
+				return
+			}
 			require.NotEqual(t, "parent-session", parentKey, "the key is account-scoped")
 			require.Equal(t, gjson.GetBytes(parentBody, "client_metadata.session_id").String(), parentKey)
 

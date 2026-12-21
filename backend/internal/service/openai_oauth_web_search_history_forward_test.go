@@ -33,6 +33,11 @@ func TestForward_OAuthWebSearchHistoryDeclaresTool(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			gin.SetMode(gin.TestMode)
 			s := newAstraOAuthSetup(t, tc.passthrough)
+			if tc.passthrough {
+				// A native Codex client's passthrough request goes upstream as sent,
+				// so the passthrough cases use another client.
+				s.c.Request.Header.Set("User-Agent", "OpenAI/Python 1.109.1")
+			}
 			if tc.lite {
 				s.c.Request.Header.Set(responsesLiteHeader, "true")
 			}
