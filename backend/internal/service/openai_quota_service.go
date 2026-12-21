@@ -176,6 +176,12 @@ func (s *OpenAIQuotaService) RefreshUsage(ctx context.Context, accountID int64) 
 }
 
 func (s *OpenAIQuotaService) queryUsage(ctx context.Context, accountID int64, refresh bool) (*OpenAIQuotaUsage, error) {
+	return s.fetchQuota(ctx, accountID, refresh, nil)
+}
+
+// A dashboard poll shares the authorized client and identity recovery path, but
+// only reads /wham/usage. It never requests credit details or mutates status.
+func (s *OpenAIQuotaService) fetchQuota(ctx context.Context, accountID int64, refresh bool, poll *codexQuotaPoll) (*OpenAIQuotaUsage, error) {
 	accessToken, chatGPTAccountID, proxyURL, fedRAMP, err := s.prepareUpstreamCall(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -192,6 +198,10 @@ func (s *OpenAIQuotaService) queryUsage(ctx context.Context, accountID int64, re
 	agentIdentity := owner.IsOpenAIAgentIdentity()
 
 	var payload OpenAIQuotaUsage
+	var target any = &payload
+	if poll != nil {
+		target = poll
+	}
 	for recovered := false; ; {
 		quotaHeaders, expectedTaskID, headerErr := s.buildCodexQuotaHeaders(callCtx, accountID, accessToken, chatGPTAccountID, fedRAMP)
 		if headerErr != nil {
@@ -200,7 +210,7 @@ func (s *OpenAIQuotaService) queryUsage(ctx context.Context, accountID int64, re
 		resp, err := client.R().
 			SetContext(callCtx).
 			SetHeaders(quotaHeaders).
-			SetSuccessResult(&payload).
+			SetSuccessResult(target).
 			Get(chatGPTUsageURL)
 		if err != nil {
 			return nil, infraerrors.Newf(http.StatusBadGateway, "OPENAI_QUOTA_REQUEST_FAILED", "upstream request failed: %v", err)
@@ -214,6 +224,11 @@ func (s *OpenAIQuotaService) queryUsage(ctx context.Context, accountID int64, re
 				continue
 			}
 			status := resp.StatusCode
+			if poll != nil {
+				poll.recordError(status, resp.Header, resp.Bytes())
+				slog.Warn("openai_quota_poll_failed", "account_id", accountID, "status", status, "reason", poll.failure)
+				return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_UPSTREAM_ERROR", "quota service returned HTTP %d", status)
+			}
 			if isOpenAIAutoResetContext(ctx) {
 				slog.Warn("openai_quota_query_failed", "account_id", accountID, "status", status, "source", "auto_reset")
 				return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_UPSTREAM_ERROR", "upstream returned %d", status)
@@ -221,13 +236,15 @@ func (s *OpenAIQuotaService) queryUsage(ctx context.Context, accountID int64, re
 			if refresh && !agentIdentity && status == http.StatusUnauthorized && quotaTokenRevoked(resp.Bytes()) {
 				return nil, s.quotaTokenRevokedError(ctx, owner, accessToken)
 			}
-			body := truncate(s.redactQuotaErrorBody(ctx, accountID, resp.String()), 240)
-			slog.Warn("openai_quota_query_failed", "account_id", accountID, "status", status, "body", body)
-			return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_UPSTREAM_ERROR", "upstream returned %d: %s", status, body)
+			slog.Warn("openai_quota_query_failed", "account_id", accountID, "status", status)
+			return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_UPSTREAM_ERROR", "quota service returned HTTP %d", status)
 		}
 		break
 	}
 
+	if poll != nil {
+		return nil, nil
+	}
 	payload.FetchedAt = time.Now().Unix()
 	details := s.queryResetCreditDetails(callCtx, client, accessToken, chatGPTAccountID, fedRAMP, accountID)
 	if details != nil {
@@ -504,9 +521,8 @@ func (s *OpenAIQuotaService) resetCredit(ctx context.Context, accountID int64, c
 				slog.Warn("openai_quota_targeted_reset_failed", "account_id", accountID, "status", status)
 				return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_RESET_UPSTREAM_ERROR", "upstream returned %d", status)
 			}
-			body := truncate(s.redactQuotaErrorBody(callCtx, accountID, resp.String()), 240)
-			slog.Warn("openai_quota_reset_failed", "account_id", accountID, "status", status, "body", body)
-			return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_RESET_UPSTREAM_ERROR", "upstream returned %d: %s", status, body)
+			slog.Warn("openai_quota_reset_failed", "account_id", accountID, "status", status)
+			return nil, infraerrors.Newf(mapUpstreamStatus(status), "OPENAI_QUOTA_RESET_UPSTREAM_ERROR", "quota reset returned HTTP %d", status)
 		}
 		break
 	}

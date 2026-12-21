@@ -169,6 +169,7 @@ type WindowStats struct {
 
 // UsageProgress 使用量进度
 type UsageProgress struct {
+	WindowSeconds      int64        `json:"window_seconds,omitempty"`
 	Utilization        float64      `json:"utilization"`                   // 使用率百分比 (0-100+，100表示100%)
 	UtilizationUnknown bool         `json:"utilization_unknown,omitempty"` // 仅有本地统计，上游使用率未知
 	ResetsAt           *time.Time   `json:"resets_at"`                     // 重置时间
@@ -220,6 +221,9 @@ type AICredit struct {
 
 // UsageInfo 账号使用量信息
 type UsageInfo struct {
+	CodexRetryAfter    int            `json:"codex_retry_after_seconds,omitempty"`
+	CodexCredits       *OpenAICredits `json:"codex_credits,omitempty"`
+	CodexResetCount    *int           `json:"codex_reset_count,omitempty"`
 	Source             string         `json:"source,omitempty"`               // "passive" or "active"
 	UpdatedAt          *time.Time     `json:"updated_at,omitempty"`           // 更新时间
 	FiveHour           *UsageProgress `json:"five_hour"`                      // 5小时窗口
@@ -344,6 +348,7 @@ type ClaudeUsageFetcher interface {
 
 // AccountUsageService 账号使用量查询服务
 type AccountUsageService struct {
+	codexPoll               codexQuotaPollCache
 	accountRepo             AccountRepository
 	usageLogRepo            UsageLogRepository
 	usageFetcher            ClaudeUsageFetcher
@@ -555,14 +560,14 @@ func (s *AccountUsageService) GetUsage(ctx context.Context, accountID int64, for
 		return nil, fmt.Errorf("get account failed: %w", err)
 	}
 
-	return s.getUsageForAccount(ctx, account, forceProbe)
+	return s.getAccountRowUsage(ctx, account, forceProbe)
 }
 
 // GetUsageForAccount 已加载账号的使用量直通入口（配额监控 fetcher 复用，
 // 避免缓存未命中时账号被加载两次——每次 GetByID 含 proxies/groups 联查）。
 func (s *AccountUsageService) GetUsageForAccount(ctx context.Context, account *Account, force ...bool) (*UsageInfo, error) {
 	forceProbe := len(force) > 0 && force[0]
-	return s.getUsageForAccount(ctx, account, forceProbe)
+	return s.getAccountRowUsage(ctx, account, forceProbe)
 }
 
 // GetUsageBatch 批量获取账号使用量。
@@ -636,7 +641,7 @@ func (s *AccountUsageService) GetUsageBatch(ctx context.Context, accountIDs []in
 			if supportsAnthropicPassiveUsage(account) {
 				usage, usageErr = s.getPassiveUsageForAccount(gctx, account)
 			} else {
-				usage, usageErr = s.getUsageForAccount(gctx, account, force)
+				usage, usageErr = s.getAccountRowUsage(gctx, account, force)
 			}
 
 			mu.Lock()
@@ -855,8 +860,13 @@ func (s *AccountUsageService) getOpenAIUsage(ctx context.Context, account *Accou
 		}
 	}
 
+	s.addCodexWindowStats(ctx, account, usage, now)
+	return usage, nil
+}
+
+func (s *AccountUsageService) addCodexWindowStats(ctx context.Context, account *Account, usage *UsageInfo, now time.Time) {
 	if s.usageLogRepo == nil {
-		return usage, nil
+		return
 	}
 
 	if stats, err := s.usageLogRepo.GetAccountWindowStats(ctx, account.ID, codexWindowStatsStart(usage.FiveHour, 5*time.Hour, now)); err == nil {
@@ -872,8 +882,6 @@ func (s *AccountUsageService) getOpenAIUsage(ctx context.Context, account *Accou
 		}
 		usage.SevenDay.WindowStats = windowStatsFromAccountStats(stats)
 	}
-
-	return usage, nil
 }
 
 func shouldRefreshOpenAICodexSnapshot(account *Account, usage *UsageInfo, now time.Time) bool {
@@ -1762,6 +1770,9 @@ func buildCodexUsageProgressFromExtra(extra map[string]any, window string, now t
 }
 
 func codexWindowStatsStart(progress *UsageProgress, fallbackWindow time.Duration, now time.Time) time.Time {
+	if progress != nil && progress.WindowSeconds > 0 {
+		fallbackWindow = time.Duration(progress.WindowSeconds) * time.Second
+	}
 	if progress != nil && progress.ResetsAt != nil && now.Before(*progress.ResetsAt) {
 		return progress.ResetsAt.Add(-fallbackWindow)
 	}

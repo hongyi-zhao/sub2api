@@ -220,11 +220,10 @@ func TestScopedAdminOpenAIUsageRefreshNeverGeneratesModelRequests(t *testing.T) 
 	for _, tc := range []struct {
 		name                     string
 		restricted, shadow, full bool
-		wantModel                int
 		wantUsage                float64
 	}{
-		{"受限普通账户", true, false, false, 0, 37}, {"受限影子账户", true, true, false, 0, 67},
-		{"JWT普通账户", false, false, false, 1, 98}, {"全权密钥普通账户", false, false, true, 1, 98},
+		{"受限普通账户", true, false, false, 37}, {"受限影子账户", true, true, false, 67},
+		{"JWT普通账户", false, false, false, 37}, {"全权密钥普通账户", false, false, true, 37},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			parentID := int64(2)
@@ -276,20 +275,21 @@ func TestScopedAdminOpenAIUsageRefreshNeverGeneratesModelRequests(t *testing.T) 
 			}
 			usage, err := svc.GetUsageForAccount(ctx, a, true)
 			require.NoError(t, err)
-			require.Equal(t, tc.wantModel, modelCalls, "读取额度不能合成模型消费请求")
-			if tc.restricted {
-				require.Equal(t, 1, quotaCalls)
-				require.Zero(t, nonReadCalls)
-			} else {
-				require.Zero(t, quotaCalls)
-			}
+			require.Zero(t, modelCalls, "任何权限下读取额度都不能合成模型消费请求")
+			require.Equal(t, 1, quotaCalls)
+			require.Zero(t, nonReadCalls)
 			require.NotNil(t, usage.FiveHour)
 			require.Equal(t, tc.wantUsage, usage.FiveHour.Utilization)
-			select {
-			case <-updates:
-			case <-time.After(time.Second):
-				t.Fatal("展示快照未写入")
-			}
+			// Polls use an in-memory observation. Persisting Extra on each tick
+			// would invalidate the list and could trigger automatic redemptions.
+			require.Empty(t, updates)
+			cached, err := svc.GetUsage(ctx, a.ID)
+			require.NoError(t, err)
+			require.Equal(t, usage.UpdatedAt, cached.UpdatedAt)
+			require.Equal(t, 1, quotaCalls)
+			_, err = svc.GetUsage(scopedStatisticsServiceContext("accounts.stats.read"), a.ID)
+			require.Error(t, err, "cached quota still requires accounts.usage.read")
+			require.Equal(t, 1, quotaCalls)
 		})
 	}
 }
