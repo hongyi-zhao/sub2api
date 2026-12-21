@@ -721,6 +721,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	c.Request = c.Request.WithContext(service.WithOpenAIGuardianParentAffinity(
 		c.Request.Context(), c, sessionHashBody, reqModel,
 	))
+	if apiKey.Group != nil && apiKey.Group.Platform == service.PlatformOpenAI && requestPlatform == service.PlatformOpenAI && !imageIntent && !videoRead {
+		c.Request = c.Request.WithContext(h.gatewayService.DeferResponsesStickyBinding(c.Request.Context(), sessionHash))
+	}
 	requireCompact := legacyCompact
 
 	maxAccountSwitches := h.maxAccountSwitches
@@ -1250,6 +1253,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				}
 				reqLog.Error("openai.forward_failed", fields...)
 				return
+			}
+		}
+		if err == nil && result != nil && openAIForwardSucceededForScheduling(result) {
+			if bindErr := h.gatewayService.CommitResponsesStickyBinding(c.Request.Context(), apiKey.GroupID, sessionHash, account.ID); bindErr != nil {
+				reqLog.Warn("openai.commit_sticky_session_failed", zap.Int64("account_id", account.ID), zap.Error(bindErr))
 			}
 		}
 		if result != nil {

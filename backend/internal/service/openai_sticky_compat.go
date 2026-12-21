@@ -15,6 +15,63 @@ import (
 
 type openAILegacySessionHashContextKey struct{}
 
+// The OpenAI scheduler has its own cache keys and its own admission path.
+// For HTTP Responses, stage writes until a forward succeeds. Rollback then
+// means doing nothing, even if a later request has already won the session.
+type deferredResponsesStickyKey struct{}
+type deferredResponsesSticky struct {
+	session  string
+	previous atomic.Int64 // 0 before the first lookup, -1 on miss, otherwise the observed account
+}
+
+func (s *OpenAIGatewayService) DeferResponsesStickyBinding(ctx context.Context, session string) context.Context {
+	if s == nil || ctx == nil || session == "" || gatewayProfitControlGateActive(ctx) || preserveOpenAIGuardianParentBinding(ctx, session) {
+		return ctx
+	}
+	if _, ok := s.cache.(GatewayStickySessionCompareCache); !ok {
+		return ctx
+	}
+	return context.WithValue(ctx, deferredResponsesStickyKey{}, &deferredResponsesSticky{session: session})
+}
+
+func pendingResponsesSticky(ctx context.Context, session string) *deferredResponsesSticky {
+	if ctx != nil {
+		if pending, ok := ctx.Value(deferredResponsesStickyKey{}).(*deferredResponsesSticky); ok && pending.session == session {
+			return pending
+		}
+	}
+	return nil
+}
+
+// Commit only the final account and refresh its TTL atomically. A concurrent
+// successful rebind to a different account wins over this late response.
+func (s *OpenAIGatewayService) CommitResponsesStickyBinding(ctx context.Context, groupID *int64, session string, accountID int64) error {
+	pending := pendingResponsesSticky(ctx, session)
+	if pending == nil || accountID <= 0 {
+		return nil
+	}
+	cache, ok := s.cache.(GatewayStickySessionCompareCache)
+	if !ok {
+		return nil
+	}
+	var replace []int64
+	if previous := pending.previous.Load(); previous > 0 && previous != accountID {
+		replace = []int64{previous}
+	}
+	ttl := s.openAIWSSessionStickyTTL()
+	bound, err := cache.CompareAndBindSessionAccountID(ctx, derefGroupID(groupID), s.openAISessionCacheKey(session), accountID, replace, ttl)
+	if err != nil || !bound || !s.openAISessionHashDualWriteOldEnabled() {
+		return err
+	}
+	if legacy := s.openAILegacySessionCacheKey(ctx, session); legacy != "" {
+		bound, err = cache.CompareAndBindSessionAccountID(ctx, derefGroupID(groupID), legacy, accountID, replace, s.openAIStickyLegacyTTL(ttl))
+		if err == nil && bound {
+			openAIStickyLegacyDualWriteTotal.Add(1)
+		}
+	}
+	return err
+}
+
 var openAILegacySessionHashKey = openAILegacySessionHashContextKey{}
 
 var (
@@ -130,6 +187,13 @@ func (s *OpenAIGatewayService) getStickySessionAccountID(ctx context.Context, gr
 	}
 
 	accountID, err := s.cache.GetSessionAccountID(ctx, derefGroupID(groupID), primaryKey)
+	if pending := pendingResponsesSticky(ctx, sessionHash); pending != nil {
+		if err == nil && accountID > 0 {
+			pending.previous.CompareAndSwap(0, accountID)
+		} else {
+			pending.previous.CompareAndSwap(0, -1)
+		}
+	}
 	if err == nil && accountID > 0 {
 		return accountID, nil
 	}
@@ -152,7 +216,7 @@ func (s *OpenAIGatewayService) getStickySessionAccountID(ctx context.Context, gr
 }
 
 func (s *OpenAIGatewayService) setStickySessionAccountID(ctx context.Context, groupID *int64, sessionHash string, accountID int64, ttl time.Duration) error {
-	if s == nil || s.cache == nil || accountID <= 0 {
+	if s == nil || s.cache == nil || accountID <= 0 || pendingResponsesSticky(ctx, sessionHash) != nil {
 		return nil
 	}
 	primaryKey := s.openAISessionCacheKey(sessionHash)
@@ -179,7 +243,7 @@ func (s *OpenAIGatewayService) setStickySessionAccountID(ctx context.Context, gr
 }
 
 func (s *OpenAIGatewayService) refreshStickySessionTTL(ctx context.Context, groupID *int64, sessionHash string, ttl time.Duration) error {
-	if s == nil || s.cache == nil {
+	if s == nil || s.cache == nil || pendingResponsesSticky(ctx, sessionHash) != nil {
 		return nil
 	}
 	primaryKey := s.openAISessionCacheKey(sessionHash)
@@ -200,7 +264,7 @@ func (s *OpenAIGatewayService) refreshStickySessionTTL(ctx context.Context, grou
 }
 
 func (s *OpenAIGatewayService) deleteStickySessionAccountID(ctx context.Context, groupID *int64, sessionHash string) error {
-	if s == nil || s.cache == nil {
+	if s == nil || s.cache == nil || pendingResponsesSticky(ctx, sessionHash) != nil {
 		return nil
 	}
 	primaryKey := s.openAISessionCacheKey(sessionHash)
