@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches-ignore: ['ci/*', 'hongyi-zhao/sub2api']
   pull_request:
 
 permissions:
