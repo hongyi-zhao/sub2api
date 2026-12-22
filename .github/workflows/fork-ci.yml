@@ -1,0 +1,47 @@
+name: Fork CI
+# The installer stages one immutable candidate. Promotion reuses this exact run.
+on:
+  push:
+    branches: ['ci/*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.repository == 'hongyi-zhao/sub2api' && !github.event.deleted && github.ref_name == format('ci/{0}', github.sha)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Test provider routing, quota handling and error propagation
+        working-directory: backend
+        run: |
+          cases='LiveCodex|NativeCodex|ResponsesHeaderPromptCacheKey|ConcurrentAccountMappingReaders|OpenAI(QuotaRefreshRevokedToken|WSHTTPBridgeRawFieldFastPath|WSRawItemsHasPrefixRejectsDifferentJSONKinds|RequestArrayRewritesLargePayloadAllocation|ResponsesDeferredSticky)'
+          cases+='|OpenAIFastFailover|CodexQuotaPoll|ScopedAdminOpenAIUsageRefresh|AccountUsageService_OpenAIQueriesPreserveRefreshError|QueryUsageCodexCredits'
+          cases+='|GatewayModels(Channel|Composite)|ChannelModelFilter|GatewayMessagesStickyRollback|GatewayCacheCompareAndRollback'
+          cases+='|ConvertResponsesInputToAnthropic_MidConversationSystem|Anthropic(PassthroughStreamError|APIKeyPassthrough_)'
+          cases+='|ClampDeepSeekChatTemperature|SanitizeGrokResponsesModelInputEnsuresReasoningSummary|ForwardGrokMessagesReplayedThinkingSignature|TrimGrokInvalidEncryptedContentRetryBody'
+          go test -tags unit -count=1 -run "^Test($cases)" \
+            ./internal/service ./internal/pkg/apicompat ./internal/handler ./internal/repository
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test account list and quota controls
+        working-directory: frontend
+        run: |
+          npx --yes pnpm@9 install --frozen-lockfile
+          npx --yes pnpm@9 exec vitest run --maxWorkers=2 --minWorkers=1 \
+            src/components/account/__tests__/{CodexQuotaPoll,AccountUsageCell,OpenAIQuotaResetCell.spark_shadow,UsageProgressBar,AccountStatusIndicator,TempUnschedStatusModal}.spec.ts \
+            src/views/admin/__tests__/AccountsView.lite.spec.ts
+          npx --yes pnpm@9 run build
+      - name: Link backend with bundled UI
+        working-directory: backend
+        run: CGO_ENABLED=0 go build -tags embed -trimpath -o "$RUNNER_TEMP/sub2api" ./cmd/server
