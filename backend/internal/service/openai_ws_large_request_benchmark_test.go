@@ -11,6 +11,7 @@ import (
 var (
 	benchmarkOpenAIWSLargeRawFieldSink json.RawMessage
 	benchmarkOpenAIWSLargePrefixSink   bool
+	benchmarkOpenAIWSLargeGrokSink     []byte
 )
 
 func BenchmarkOpenAIWSLargeRequestBridgeRawField(b *testing.B) {
@@ -29,5 +30,18 @@ func BenchmarkOpenAIWSLargeRequestRawItemsPrefixReject(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		benchmarkOpenAIWSLargePrefixSink = openAIWSRawItemsHasPrefix(items, prefix)
+	}
+}
+
+func BenchmarkOpenAIWSLargeRequestGrokNullSanitize(b *testing.B) {
+	body := []byte(`{"input":[{"role":"user","content":"` + strings.Repeat("x", 16<<20) + `"}]}`)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		var err error
+		benchmarkOpenAIWSLargeGrokSink, err = sanitizeGrokReasoningNullContent(body)
+		if err != nil {
+			b.Fatal(err)
+		}
 	}
 }

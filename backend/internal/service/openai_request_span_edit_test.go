@@ -3,7 +3,6 @@ package service
 import (
 	"bytes"
 	"fmt"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -116,14 +115,4 @@ func TestOpenAIRequestArrayRewritesLargePayloadAllocation(t *testing.T) {
 		require.Equal(t, "completed", gjson.GetBytes(out, "response.output.0.status").String())
 		require.Less(t, allocated, uint64(16*len(data)))
 	})
-}
-func measureTotalAllocBytes(fn func()) uint64 {
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	fn()
-	runtime.ReadMemStats(&after)
-	if after.TotalAlloc < before.TotalAlloc {
-		return 0
-	}
-	return after.TotalAlloc - before.TotalAlloc
 }
