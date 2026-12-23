@@ -1,5 +1,10 @@
 export default {
     accounts: {
+      inheritParentProxy: '沿用母账号的代理',
+      autoRoute: '自动分流',
+      directRoute: '直接连接',
+      proxyPool: '自定义代理池',
+      routeError: '代理选择失败，请检查代理池。',
       title: '账号管理',
       description: '管理 AI 平台账号和 Cookie',
       createAccount: '添加账号',

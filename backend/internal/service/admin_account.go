@@ -689,6 +689,10 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if err != nil {
 		return nil, err
 	}
+	shadowOverride, _ := account.Extra["shadow_proxy_override"].(bool)
+	if input.ShadowProxyMode != "" && !account.IsCredentialShadow() {
+		return nil, errors.New("shadow_proxy_mode requires a credential shadow")
+	}
 	if account.Platform == PlatformTypeSafe && input.Type != "" && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
 	}
@@ -904,9 +908,48 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if groupSyncUpdate != nil {
 		account.Extra[UpstreamBillingGroupSyncEnabledExtraKey] = *groupSyncUpdate
 	}
-	// 影子代理恒继承母账号(由 propagateProxyToShadows 同步),不接受独立编辑——外审 B/P1;
-	// 否则要等母账号下次改 proxy 才被覆盖,期间影子会出现"有时继承、有时独立"的漂移。
-	if input.ProxyID != nil && !account.IsCredentialShadow() {
+	// Legacy clients echo proxy_id and replace Extra. Only an explicit mode
+	// may change the shadow's policy. Credentials still come from the parent.
+	if account.IsCredentialShadow() {
+		switch input.ShadowProxyMode {
+		case "":
+		case "inherit":
+			parent, err := s.accountRepo.GetByID(ctx, *account.ParentAccountID)
+			if err != nil {
+				return nil, err
+			}
+			account.ProxyID, account.Proxy = parent.ProxyID, nil
+			shadowOverride = false
+		case "override":
+			if input.ProxyID == nil || *input.ProxyID < 0 {
+				return nil, errors.New("proxy_id must be zero (direct) or a proxy ID")
+			}
+			if *input.ProxyID > 0 {
+				proxy, err := s.proxyRepo.GetByID(ctx, *input.ProxyID)
+				if err != nil {
+					return nil, err
+				}
+				if proxy == nil || !proxy.IsActive() {
+					return nil, errors.New("proxy unavailable")
+				}
+				account.ProxyID = input.ProxyID
+			} else {
+				account.ProxyID = nil
+			}
+			account.Proxy = nil
+			shadowOverride = true
+		default:
+			return nil, errors.New("invalid shadow_proxy_mode")
+		}
+		if shadowOverride {
+			if account.Extra == nil {
+				account.Extra = make(map[string]any)
+			}
+			account.Extra["shadow_proxy_override"] = true
+		} else {
+			delete(account.Extra, "shadow_proxy_override")
+		}
+	} else if input.ProxyID != nil {
 		// 0 表示清除代理（前端发送 0 而不是 null 来表达清除意图）
 		if *input.ProxyID == 0 {
 			account.ProxyID = nil
@@ -1272,14 +1315,15 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		}
 	}
 
-	// 影子账号 proxy 恒继承母账号(与单账号 UpdateAccount 守卫对齐——外审第4轮 P1):批量携带 proxy
-	// 时目标不得含影子,否则影子会获得独立 proxy、破坏继承不变量(网关按所选影子自身 proxy 出站,
-	// 要等母账号下次改 proxy 才覆盖→漂移)。含影子即整体拒绝,提示从选择中剔除影子。
+	// Multi-account edits never silently change a shadow's inheritance mode.
+	if _, reserved := input.Extra["shadow_proxy_override"]; reserved {
+		return nil, errors.New("use shadow_proxy_mode on a single account")
+	}
 	if input.ProxyID != nil {
 		for _, acc := range cachedTargets {
 			if acc != nil && acc.IsCredentialShadow() {
 				return nil, infraerrors.Newf(http.StatusBadRequest, "SPARK_SHADOW_PROXY_INHERITED",
-					"spark shadow account %d proxy is inherited from its parent and cannot be set in bulk; manage it on the parent account", acc.ID)
+					"spark shadow account %d proxy cannot be set in bulk; edit the individual shadow", acc.ID)
 			}
 		}
 	}
@@ -1835,6 +1879,10 @@ func propagateAccountProxyToShadows(ctx context.Context, repo AccountRepository,
 		return fmt.Errorf("list spark shadows for proxy propagation: %w", err)
 	}
 	for _, shadow := range shadows {
+		if independent, _ := shadow.Extra["shadow_proxy_override"].(bool); independent {
+			continue
+		}
+		shadow.Proxy = nil
 		shadow.ProxyID = proxyID
 		if err := repo.Update(ctx, shadow); err != nil {
 			return fmt.Errorf("update spark shadow %d proxy: %w", shadow.ID, err)

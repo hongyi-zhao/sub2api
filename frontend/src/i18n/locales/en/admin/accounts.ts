@@ -1,5 +1,10 @@
 export default {
     accounts: {
+      inheritParentProxy: 'Use parent account proxy',
+      autoRoute: 'Auto route',
+      directRoute: 'Direct',
+      proxyPool: 'Proxy pool',
+      routeError: 'Could not select a proxy. Check the proxy pool.',
       title: 'Account Management',
       description: 'Manage AI platform accounts and credentials',
       createAccount: 'Create Account',

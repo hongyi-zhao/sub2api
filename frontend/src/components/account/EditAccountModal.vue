@@ -1946,12 +1946,16 @@
         </div>
       </div>
 
-      <div v-if="!isSparkShadow">
+      <div>
         <div class="mb-1 flex items-center gap-2">
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
           <ProxyAdBanner />
         </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
+        <label v-if="isSparkShadow" class="mb-2 flex items-center gap-2">
+          <input v-model="inheritShadowProxy" type="checkbox" />
+          {{ t('admin.accounts.inheritParentProxy') }}
+        </label>
+        <ProxySelector v-if="!isSparkShadow || !inheritShadowProxy" :key="account.id" v-model="form.proxy_id" :proxies="proxies" />
       </div>
 
       <UpstreamRequestIdHeaderField
@@ -3742,8 +3746,7 @@ const selectableGroups = computed(() => {
   return Array.from(groups.values())
 })
 
-// Spark 影子账号(parent_account_id 非空):代理恒继承母账号,不可独立编辑(外审 B/P1),
-// 故隐藏代理选择器。
+const inheritShadowProxy = ref(true)
 const isSparkShadow = computed(() => props.account?.parent_account_id != null)
 
 const hideAccountLongContextBilling = computed(() => {
@@ -4942,7 +4945,8 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   mixedChannelWarningAction.value = null
   form.name = newAccount.name
   form.notes = newAccount.notes || ''
-  form.proxy_id = newAccount.proxy_id
+  form.proxy_id = newAccount.proxy_id ?? null
+  inheritShadowProxy.value = newAccount.extra?.shadow_proxy_override !== true
   form.concurrency = newAccount.concurrency
   form.load_factor = newAccount.load_factor ?? null
   form.priority = newAccount.priority
@@ -6077,6 +6081,9 @@ const handleSubmit = async () => {
   }
 
   const updatePayload: Record<string, unknown> = { ...form }
+  if (isSparkShadow.value) {
+    updatePayload.shadow_proxy_mode = inheritShadowProxy.value ? 'inherit' : 'override'
+  }
   try {
     // 后端期望 proxy_id: 0 表示清除代理，而不是 null
     if (updatePayload.proxy_id === null) {

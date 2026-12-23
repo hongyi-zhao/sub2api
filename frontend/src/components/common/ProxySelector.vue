@@ -1,9 +1,22 @@
 <template>
   <div class="relative" ref="containerRef">
+    <div v-if="presets.length" class="mb-2 flex flex-wrap gap-1">
+      <button type="button" :disabled="disabled || applying" class="btn btn-secondary btn-sm"
+        :aria-pressed="modelValue === null" @click="selectOption(null)">{{ t('admin.accounts.directRoute') }}</button>
+      <button v-for="preset in presets" :key="preset.id" type="button" :disabled="disabled || applying"
+        :aria-pressed="!!selectedProxy && matchesPreset(selectedProxy, preset.proxy)"
+        class="btn btn-secondary btn-sm" @click="applyPreset(preset.proxy)">
+        {{ preset.id === 'auto' ? t('admin.accounts.autoRoute') : preset.id.toUpperCase() }}
+      </button>
+      <button type="button" :disabled="disabled || applying" class="btn btn-secondary btn-sm" @click="toggle">
+        {{ t('admin.accounts.proxyPool') }}
+      </button>
+    </div>
+    <p v-if="failed" role="alert" class="text-sm text-red-600">{{ t('admin.accounts.routeError') }}</p>
     <button
       type="button"
       @click="toggle"
-      :disabled="disabled"
+      :disabled="disabled || applying"
       :class="[
         'select-trigger',
         isOpen && 'select-trigger-open',
@@ -38,7 +51,7 @@
             />
           </div>
           <button
-            v-if="proxies.length > 0"
+            v-if="pool.length > 0"
             type="button"
             @click.stop="handleBatchTest"
             :disabled="batchTesting"
@@ -176,6 +189,7 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Icon from '@/components/icons/Icon.vue'
 import type { Proxy } from '@/types'
+import { deploymentProxies, matchesPreset } from './proxyPresets'
 
 const { t } = useI18n()
 
@@ -213,9 +227,39 @@ const testResults = reactive<Record<number, ProxyTestResult>>({})
 const testingProxyIds = reactive(new Set<number>())
 const batchTesting = ref(false)
 
+const presets = typeof document === 'undefined' ? [] : deploymentProxies(document)
+const local = ref<Proxy[]>([])
+const pool = computed(() => [...props.proxies, ...local.value.filter(p => !props.proxies.some(q => p.id === q.id))])
+const applying = ref(false)
+const failed = ref(false)
+let epoch = 0
+watch(() => [props.modelValue, props.disabled], () => { epoch++ })
+onUnmounted(() => { epoch++ })
+
+async function applyPreset(route: typeof presets[number]['proxy']) {
+  if (props.disabled || applying.value) return
+  const started = epoch
+  isOpen.value = false
+  applying.value = true
+  failed.value = false
+  try {
+    const available = await adminAPI.proxies.getAll()
+    if (epoch !== started) return
+    const p = available.find(candidate => matchesPreset(candidate, route)) ??
+      await adminAPI.proxies.create(route)
+    if (epoch !== started) return
+    local.value = [...local.value.filter(node => node.id !== p.id), p]
+    selectOption(p.id)
+  } catch {
+    if (epoch === started) failed.value = true
+  } finally {
+    applying.value = false
+  }
+}
+
 const selectedProxy = computed(() => {
   if (props.modelValue === null) return null
-  return props.proxies.find((p) => p.id === props.modelValue) || null
+  return pool.value.find((p) => p.id === props.modelValue) || null
 })
 
 const selectedLabel = computed(() => {
@@ -229,9 +273,9 @@ const selectedLabel = computed(() => {
 const filteredProxies = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   if (!query) {
-    return props.proxies
+    return pool.value
   }
-  return props.proxies.filter((proxy) => {
+  return pool.value.filter((proxy) => {
     const name = proxy.name.toLowerCase()
     const host = proxy.host.toLowerCase()
     return name.includes(query) || host.includes(query)
@@ -256,6 +300,7 @@ watch(() => props.disabled, (disabled) => {
 })
 
 const selectOption = (value: number | null) => {
+  failed.value = false
   emit('update:modelValue', value)
   isOpen.value = false
   searchQuery.value = ''
@@ -279,12 +324,12 @@ const handleTestProxy = async (proxy: Proxy) => {
 }
 
 const handleBatchTest = async () => {
-  if (batchTesting.value || props.proxies.length === 0) return
+  if (batchTesting.value || pool.value.length === 0) return
 
   batchTesting.value = true
 
   // Test all proxies in parallel
-  const testPromises = props.proxies.map(handleTestProxy)
+  const testPromises = pool.value.map(handleTestProxy)
 
   await Promise.all(testPromises)
   batchTesting.value = false

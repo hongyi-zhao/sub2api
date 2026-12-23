@@ -645,6 +645,43 @@ func TestUpdateAccount_PropagatesProxyToShadow(t *testing.T) {
 	require.Equal(t, newProxy, *storedShadow.ProxyID)
 }
 
+type shadowRouteRepo struct{ ProxyRepository }
+
+func (shadowRouteRepo) GetByID(_ context.Context, id int64) (*Proxy, error) {
+	return &Proxy{ID: id, Status: StatusActive}, nil
+}
+
+func TestShadowProxyOverrideAndRestore(t *testing.T) {
+	ctx := context.Background()
+	repo := newSparkShadowRepoStub()
+	svc := &adminServiceImpl{accountRepo: repo, proxyRepo: shadowRouteRepo{}}
+	a, b, none := int64(9), int64(2), int64(0)
+	parent := &Account{Name: "parent", Platform: PlatformOpenAI, Type: AccountTypeOAuth, Status: StatusActive,
+		ProxyID: &a, Credentials: map[string]any{"chatgpt_account_id": "test"}}
+	require.NoError(t, repo.Create(ctx, parent))
+	child, err := svc.CreateShadow(ctx, parent.ID, ShadowOptions{Name: "child"})
+	require.NoError(t, err)
+	apply := func(input UpdateAccountInput) *Account {
+		t.Helper()
+		result, err := svc.UpdateAccount(ctx, child.ID, &input)
+		require.NoError(t, err)
+		return result
+	}
+	require.Equal(t, &a, apply(UpdateAccountInput{ProxyID: &b, Extra: map[string]any{"shadow_proxy_override": true}}).ProxyID)
+	require.Equal(t, &b, apply(UpdateAccountInput{ProxyID: &b, ShadowProxyMode: "override"}).ProxyID)
+	require.True(t, apply(UpdateAccountInput{ProxyID: &a, Extra: map[string]any{}}).Extra["shadow_proxy_override"].(bool))
+	require.NoError(t, propagateAccountProxyToShadows(ctx, repo, parent.ID, &a))
+	require.Equal(t, &b, repo.accounts[child.ID].ProxyID)
+	require.Nil(t, apply(UpdateAccountInput{ProxyID: &none, ShadowProxyMode: "override"}).ProxyID)
+	require.NoError(t, propagateAccountProxyToShadows(ctx, repo, parent.ID, &a))
+	require.Nil(t, repo.accounts[child.ID].ProxyID)
+	require.Equal(t, &a, apply(UpdateAccountInput{ShadowProxyMode: "inherit"}).ProxyID)
+	require.NoError(t, propagateAccountProxyToShadows(ctx, repo, parent.ID, &b))
+	require.Equal(t, &b, repo.accounts[child.ID].ProxyID)
+	_, err = svc.UpdateAccount(ctx, child.ID, &UpdateAccountInput{ShadowProxyMode: "override"})
+	require.Error(t, err)
+}
+
 // TestUpdateAccount_RejectsCredentialWriteToShadow 验证安全不变量「影子绝不持有鉴权凭据」
 // 在通用更新路径(UpdateAccount,被 edit/re-auth/refresh/batch 共用)上也被守住:
 // 对影子写入 access_token/refresh_token 必须被拒绝,且影子的 access_token/refresh_token
