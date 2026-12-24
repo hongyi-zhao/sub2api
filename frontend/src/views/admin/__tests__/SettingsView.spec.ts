@@ -1624,6 +1624,71 @@ describe("admin SettingsView payment visible method controls", () => {
     });
   });
 
+  it.each([false, true])("saves upstream routing for either scheduler (weighted=%s)", async (weighted) => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      openai_advanced_scheduler_enabled: weighted,
+      gateway_routing_preference: { mode: "preferred", preferred_id: 2 },
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openGatewayTab(wrapper);
+    const select = wrapper.get('[data-testid="gateway-routing-mode"]');
+    const preferred = wrapper.get('[data-testid="gateway-routing-preferred"]');
+    expect(select.findAll("option")).toHaveLength(8);
+    expect((preferred.element as HTMLInputElement).value).toBe("2");
+    await preferred.setValue("7");
+    await select.setValue("sequential");
+    await wrapper.get('[data-testid="gateway-routing-sequence"]').setValue("7，4, 1");
+    await select.setValue("lowest_cost");
+    await wrapper.get('[data-testid="gateway-routing-add"]').trigger("click");
+    await wrapper.get('[data-testid="gateway-routing-account"]').setValue("4");
+    await wrapper.get('[data-testid="gateway-routing-plan"]').setValue("paid");
+    await wrapper.get('[data-testid="gateway-routing-cost"]').setValue("0");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      openai_advanced_scheduler_enabled: weighted,
+      gateway_routing_preference: {
+        mode: "lowest_cost", preferred_id: 7, order: [7, 4, 1],
+        hints: [{ account_id: 4, free: false, marginal_cost: 0 }],
+      },
+    }));
+    await wrapper.get('[data-testid="gateway-routing-remove"]').trigger("click");
+    await select.setValue("default");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+      gateway_routing_preference: { mode: "default", preferred_id: 7, order: [7, 4, 1] },
+    }));
+  });
+
+  it("validates account routing inputs before writing settings", async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    const select = wrapper.get('[data-testid="gateway-routing-mode"]');
+    showError.mockClear();
+    const submit = async (reason: string) => {
+      await wrapper.find("form").trigger("submit.prevent");
+      await flushPromises();
+      expect(updateSettings).not.toHaveBeenCalled();
+      expect(showError).toHaveBeenLastCalledWith("admin.settings.gatewayRouting." + reason);
+    };
+    await select.setValue("preferred");
+    await submit("invalidID");
+    await select.setValue("sequential");
+    const sequence = wrapper.get('[data-testid="gateway-routing-sequence"]');
+    await sequence.setValue("2,2");
+    await submit("invalidOrder");
+    await sequence.setValue("");
+    await select.setValue("lowest_cost");
+    await wrapper.get('[data-testid="gateway-routing-add"]').trigger("click");
+    await wrapper.get('[data-testid="gateway-routing-account"]').setValue("4");
+    await wrapper.get('[data-testid="gateway-routing-cost"]').setValue("-1");
+    await submit("invalidHint");
+    expect(showError).toHaveBeenCalledTimes(3);
+  });
+
   it.each([false, true])("clears the OAuth rate without losing zero (weighted=%s)", async (weighted) => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,

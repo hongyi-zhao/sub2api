@@ -1301,6 +1301,45 @@ export default {
         sourceHint: 'Choose an explicit source before enabling the method. Not configured methods are not exposed.',
         sourceRequiredError: 'Select a payment source before enabling {title}.'
       },
+      gatewayRouting: {
+        title: 'Upstream account preference',
+        scope: 'Orders eligible peers of equal priority. Model access, sticky sessions, experimental scheduler pools and failover still apply.',
+        labels: {
+          default: 'Use existing scheduler',
+          preferred: 'Preferred account first',
+          sequential: 'Use accounts in sequence',
+          quota_balance: 'Balance by remaining quota',
+          earliest_reset: 'Earliest active reset first',
+          earliest_expiry: 'Earliest expiry first',
+          free_first: 'Free accounts first',
+          lowest_cost: 'Lowest marginal cost first'
+        },
+        help: {
+          default: 'Keep the scheduler configured below.',
+          preferred: 'Try this account first when eligible. Other eligible accounts remain available for failover.',
+          sequential: 'Keep using the first available account. Unlisted accounts follow in ascending ID order. Leave empty to order all accounts by ID.',
+          quota_balance: 'Compare the smallest remaining fraction across each account’s active windows. Prefer the highest fraction. Ties or missing data across all accounts use the original scheduler.',
+          earliest_reset: 'Prefer the closest future reset time. Past resets are ignored.',
+          earliest_expiry: 'Prefer the closest upcoming account or subscription expiry. Login token expiry does not count.',
+          free_first: 'Prefer confirmed free plans. Optional overrides below take precedence over detected plans.',
+          lowest_cost: 'Prefer the lowest marginal cost entered below. Leave unknown values blank. If no costs are known, keep the original order.'
+        },
+        preferred: 'Preferred account ID',
+        sequence: 'Account IDs in order, separated by commas',
+        hints: 'Optional. Plan overrides take precedence. Use the same unit for all marginal costs. Zero means no incremental cost. These settings affect only routing and leave billing unchanged.',
+        account: 'Account ID',
+        plan: 'Plan',
+        auto: 'Detect automatically',
+        free: 'Free',
+        paid: 'Paid',
+        cost: 'Marginal cost',
+        unknown: 'Unknown',
+        add: 'Add account details',
+        remove: 'Remove',
+        invalidID: 'Enter a valid preferred account ID.',
+        invalidOrder: 'Enter unique positive account IDs in the desired order.',
+        invalidHint: 'Use unique positive account IDs. Leave costs blank or enter non-negative numbers.'
+      },
       openaiExperimentalScheduler: {
         title: 'OpenAI experimental scheduler policy',
         description: "Disabled by default. When enabled, this only changes the gateway's experimental account-selection policy for OpenAI traffic; it does not indicate an upstream OpenAI capability.",

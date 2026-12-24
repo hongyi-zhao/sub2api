@@ -13,6 +13,9 @@ A quota check does not redeem a reset or run a model request.
 Polling pauses while the page is hidden or offline. A disabled account
 stays inactive until enabled. An upstream cooldown can delay the next check.
 
+See [Upstream account preferences](upstream-routing.md) for choosing among
+eligible accounts by quota, reset time, expiry, plan, cost or account ID.
+
 ## Maintaining this branch
 
 Use `origin` for the official project and `fork` for the personal repository.

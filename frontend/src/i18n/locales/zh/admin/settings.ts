@@ -1295,6 +1295,45 @@ export default {
         sourceHint: '启用后必须明确选择一个来源；未配置状态不会对外展示该支付方式。',
         sourceRequiredError: '{title} 已启用，请先选择支付来源。'
       },
+      gatewayRouting: {
+        title: '上游账号调度偏好',
+        scope: '仅在同优先级可用账号间排序。保留模型权限、会话绑定、实验调度的分池和故障切换。',
+        labels: {
+          default: '沿用原调度',
+          preferred: '指定优先',
+          sequential: '顺序耗尽',
+          quota_balance: '按剩余额度比例均衡',
+          earliest_reset: '最早有效重置优先',
+          earliest_expiry: '最早到期优先',
+          free_first: '免费优先',
+          lowest_cost: '低边际成本优先'
+        },
+        help: {
+          default: '继续使用下方配置的调度规则。',
+          preferred: '优先使用指定账号。它不可用时自动尝试其他合格账号。',
+          sequential: '按顺序持续使用排在最前且可用的账号。未列出的账号按 ID 从小到大排在后面。留空时全部按 ID 排序。',
+          quota_balance: '各账号取有效窗口中最低的剩余比例，优先使用该比例最高的账号。比例相同或均未知时沿用原调度。',
+          earliest_reset: '优先使用下次重置时间最近的账号。已过去的重置时间不参与比较。',
+          earliest_expiry: '优先使用账号或订阅最早到期者。登录令牌的过期时间不参与比较。',
+          free_first: '优先使用已确认的免费套餐。可在下方为个别账号明确指定，未知套餐沿用原调度。',
+          lowest_cost: '优先使用下方填写的边际成本最低的账号。留空表示未知，所有账号均未知时沿用原调度。'
+        },
+        preferred: '优先账号 ID',
+        sequence: '账号 ID 顺序，多个 ID 用逗号分隔',
+        hints: '可选。套餐标记优先于自动识别。边际成本请按相同单位填写，零表示没有新增成本。仅影响调度，不影响计费。',
+        account: '账号 ID',
+        plan: '套餐',
+        auto: '自动识别',
+        free: '免费',
+        paid: '付费',
+        cost: '边际成本',
+        unknown: '未知',
+        add: '添加账号信息',
+        remove: '移除',
+        invalidID: '请填写有效的优先账号 ID。',
+        invalidOrder: '账号顺序须填写不重复的正整数 ID。',
+        invalidHint: '账号 ID 须为不重复的正整数，边际成本请留空或填写非负数。'
+      },
       openaiExperimentalScheduler: {
         title: 'OpenAI 实验调度策略',
         description: '默认关闭。开启后仅影响本网关在 OpenAI 账号间的实验性调度选择逻辑，不代表上游 OpenAI 官方能力。',
