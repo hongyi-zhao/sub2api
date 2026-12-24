@@ -357,6 +357,10 @@ func (s *GeminiMessagesCompatService) selectBestGeminiAccount(
 ) *Account {
 	var selected *Account
 	precheckResult := s.buildPreCheckUsageResultMap(ctx, accounts, requestedModel)
+	var pref gatewayRoutingOrder
+	if s.rateLimitService != nil {
+		pref = routingOrderForSettings(ctx, s.rateLimitService.settingService)
+	}
 
 	for i := range accounts {
 		acc := &accounts[i]
@@ -377,7 +381,7 @@ func (s *GeminiMessagesCompatService) selectBestGeminiAccount(
 			continue
 		}
 
-		if s.isBetterGeminiAccount(acc, selected) {
+		if order := pref.compare(acc, selected); order < 0 || (order == 0 && s.isBetterGeminiAccount(acc, selected)) {
 			selected = acc
 		}
 	}

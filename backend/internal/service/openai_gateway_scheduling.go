@@ -1213,6 +1213,7 @@ func (s *OpenAIGatewayService) selectBestAccount(ctx context.Context, groupID *i
 		}
 		return s.isBetterAccount(a, b)
 	})
+	s.gatewayRoutingOrder(ctx).rankAccounts(eligible, requireCompact)
 	return eligible[0], compactBlocked, filterStats
 }
 
@@ -1499,6 +1500,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			})
 		}
 
+		s.gatewayRoutingOrder(ctx).rankAvailable(available)
 		selectionOrder := make([]accountWithLoad, 0, len(available))
 		if requireCompact {
 			appendTier := func(out []accountWithLoad, tier int) []accountWithLoad {
@@ -1554,6 +1556,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 				return rateOrder.compare(ordered[i], ordered[j]) < 0
 			})
 		}
+		s.gatewayRoutingOrder(ctx).rankAccounts(ordered, requireCompact)
 		if requireCompact {
 			ordered = prioritizeOpenAICompactAccounts(ordered)
 		}
@@ -1604,6 +1607,7 @@ func (s *OpenAIGatewayService) selectAccountWithLoadAwareness(ctx context.Contex
 			return rateOrder.compare(candidates[i], candidates[j]) < 0
 		})
 	}
+	s.gatewayRoutingOrder(ctx).rankAccounts(candidates, requireCompact)
 	if requireCompact {
 		candidates = prioritizeOpenAICompactAccounts(candidates)
 	}

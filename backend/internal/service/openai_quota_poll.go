@@ -31,6 +31,7 @@ type codexPollLimits struct {
 	Secondary *codexPollWindow `json:"secondary_window"`
 }
 type codexQuotaPoll struct {
+	PlanType   string           `json:"plan_type"`
 	Limits     *codexPollLimits `json:"rate_limit"`
 	Additional []struct {
 		Feature string           `json:"metered_feature"`

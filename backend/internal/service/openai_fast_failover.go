@@ -20,6 +20,7 @@ type openAIRouteKey struct {
 	kind, model string
 }
 type openAIRouteWindow struct {
+	quota          *gatewayQuotaSnapshot
 	started, until time.Time
 }
 type openAIRouteHealth struct {
@@ -33,6 +34,10 @@ func (s *OpenAIGatewayService) fastOpenAIRouting(a *Account) bool {
 }
 
 func (h *openAIRouteHealth) store(key openAIRouteKey, started, until time.Time) {
+	h.storeObservation(key, started, until, nil)
+}
+
+func (h *openAIRouteHealth) storeObservation(key openAIRouteKey, started, until time.Time, quota *gatewayQuotaSnapshot) {
 	if key.id < 1 {
 		return
 	}
@@ -47,13 +52,13 @@ func (h *openAIRouteHealth) store(key openAIRouteKey, started, until time.Time) 
 	}
 	if now := time.Now(); !now.Before(h.sweep) {
 		for k, entry := range h.windows {
-			if now.After(entry.until) && now.Sub(entry.started) > 2*time.Minute {
+			if now.After(entry.until) && now.Sub(entry.started) > 2*time.Minute && (entry.quota == nil || now.Sub(entry.started) > openAIQuotaHeadroomSnapshotStaleAfter) {
 				delete(h.windows, k)
 			}
 		}
 		h.sweep = now.Add(time.Minute)
 	}
-	h.windows[key] = openAIRouteWindow{started, until}
+	h.windows[key] = openAIRouteWindow{started: started, until: until, quota: quota}
 }
 
 func codexQuotaKey(account *Account) openAIRouteKey {
@@ -73,8 +78,13 @@ func (s *OpenAIGatewayService) observeCodexQuotaBody(id int64, started time.Time
 // The quota API may return only a weekly primary window. Neither missing
 // percentages nor an expired reset timestamp imply exhaustion.
 func (s *OpenAIGatewayService) observeCodexQuota(id int64, started time.Time, poll *codexQuotaPoll) {
-	if s == nil || s.cfg == nil || !s.cfg.Gateway.OpenAIFastFailover || poll == nil || id <= 0 {
+	if s == nil || s.cfg == nil || poll == nil || id <= 0 {
 		return
+	}
+	// A catalog refresh can return plan_type alone. It must update routing
+	// metadata without clearing an earlier quota cooldown.
+	if plan := strings.TrimSpace(poll.PlanType); plan != "" {
+		s.openAIRouteHealth.storeObservation(openAIRouteKey{id: id, kind: "plan"}, started, time.Time{}, &gatewayQuotaSnapshot{plan: plan})
 	}
 	update := func(kind string, limits *codexPollLimits) {
 		if limits == nil {
@@ -83,6 +93,12 @@ func (s *OpenAIGatewayService) observeCodexQuota(id int64, started time.Time, po
 		now := time.Now()
 		short, week := limits.windows(now)
 		if short == nil && week == nil && limits.Allowed == nil && limits.Reached == nil {
+			return
+		}
+		// Keep routing measurements separate from fast-failover cooldowns:
+		// ranking may read a sample for longer than a failure is actionable.
+		s.openAIRouteHealth.storeObservation(openAIRouteKey{id: id, kind: "rank:" + kind}, started, time.Time{}, &gatewayQuotaSnapshot{short: short, week: week})
+		if !s.cfg.Gateway.OpenAIFastFailover {
 			return
 		}
 		var until time.Time
